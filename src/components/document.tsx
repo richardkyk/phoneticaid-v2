@@ -105,6 +105,14 @@ export const Document = () => {
               className="absolute left-0 w-full"
               style={{ top: `${pageTop(pageIndex, pageHeight)}px` }}
             >
+              {/* in the gap above the page, so it's not part of the page and
+                  never prints (printing renders the pages on their own) */}
+              <div
+                className="pointer-events-none absolute bottom-full flex w-full items-center justify-end text-[11px] text-muted-foreground tabular-nums select-none"
+                style={{ height: `${PAGE_GAP}px` }}
+              >
+                Page {pageIndex + 1} of {pages.length}
+              </div>
               <Page
                 document={document}
                 pageIndex={pageIndex}
