@@ -111,6 +111,13 @@ export function useCanvas(
       if (e.key === 'Control') controlHeld = e.type === 'keydown'
     }
     const releaseControl = () => (controlHeld = false)
+    // a keyup can be missed (e.g. ctrl + arrow to switch Spaces, then coming
+    // back later), which would leave every scroll ignored, so the pointer's
+    // own idea of whether Control is down corrects it as soon as it moves
+    // (pinches set ctrlKey on wheel events only, never on pointer events)
+    const syncControl = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse') controlHeld = e.ctrlKey
+    }
 
     // What a scroll gesture does is decided when it starts and kept until it
     // ends, so its momentum doesn't start panning once the key is let go
@@ -171,6 +178,9 @@ export function useCanvas(
     const handlePointerDown = (e: PointerEvent) => {
       const onPage = (e.target as HTMLElement).closest('[data-page]')
       const touch = e.pointerType === 'touch'
+      // a pan whose pointerup was missed (e.g. the app went into the
+      // background mid drag) would otherwise block every pan after it
+      if (pan && !viewportEl.hasPointerCapture(pan.pointerId)) pan = null
       if (pan || !(e.button === 1 || (e.button === 0 && (!onPage || touch)))) {
         return
       }
@@ -223,6 +233,7 @@ export function useCanvas(
     viewportEl.addEventListener('pointermove', handlePointerMove)
     viewportEl.addEventListener('pointerup', handlePointerUp)
     viewportEl.addEventListener('pointercancel', handlePointerUp)
+    viewportEl.addEventListener('lostpointercapture', handlePointerUp)
     viewportEl.addEventListener('mousedown', handleMouseDown)
     viewportEl.addEventListener('touchstart', handleTouchStart, {
       passive: false,
@@ -232,6 +243,9 @@ export function useCanvas(
     window.addEventListener('keydown', handleControl, true)
     window.addEventListener('keyup', handleControl, true)
     window.addEventListener('blur', releaseControl)
+    window.addEventListener('pointerdown', syncControl, true)
+    window.addEventListener('pointermove', syncControl, true)
+    document.addEventListener('visibilitychange', releaseControl)
     return () => {
       unsubscribe()
       resizeObserver.disconnect()
@@ -245,12 +259,16 @@ export function useCanvas(
       viewportEl.removeEventListener('pointermove', handlePointerMove)
       viewportEl.removeEventListener('pointerup', handlePointerUp)
       viewportEl.removeEventListener('pointercancel', handlePointerUp)
+      viewportEl.removeEventListener('lostpointercapture', handlePointerUp)
       viewportEl.removeEventListener('mousedown', handleMouseDown)
       viewportEl.removeEventListener('touchstart', handleTouchStart)
       window.removeEventListener('keydown', handleKeyDown, true)
       window.removeEventListener('keydown', handleControl, true)
       window.removeEventListener('keyup', handleControl, true)
       window.removeEventListener('blur', releaseControl)
+      window.removeEventListener('pointerdown', syncControl, true)
+      window.removeEventListener('pointermove', syncControl, true)
+      document.removeEventListener('visibilitychange', releaseControl)
     }
   }, [])
 }
