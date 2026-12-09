@@ -416,33 +416,43 @@ export const Editor: React.FC<EditorProps> = (props) => {
 }
 
 // px of the input a finger can press around the caret
-const CARET_TARGET = 24
+const CARET_TARGET = 32
+
+// Puts the input over the caret
+const positionInput = (el: HTMLTextAreaElement) => {
+  const cursorEl = document.getElementById('cursor')
+  if (!cursorEl) return
+  const rect = cursorEl.getBoundingClientRect()
+  let box
+  if ('composing' in el.dataset) {
+    // the text being composed is shown at the caret
+    const height = 20
+    box = { left: rect.left, top: rect.bottom - height, width: 100, height }
+  } else {
+    // a finger on the caret reaches the input, so iOS shows its own menu
+    // (Paste, Select All), small enough to leave the characters around it
+    // to the canvas
+    const height = Math.max(rect.height, CARET_TARGET)
+    box = {
+      left: rect.left + rect.width / 2 - CARET_TARGET / 2,
+      top: rect.top + rect.height / 2 - height / 2,
+      width: CARET_TARGET,
+      height,
+    }
+  }
+  for (const [key, value] of Object.entries(box)) {
+    const px = `${value}px`
+    if (el.style[key as keyof typeof box] !== px) {
+      el.style[key as keyof typeof box] = px
+    }
+  }
+}
 
 const moveIMEInputToCursor = (
   inputEl: React.RefObject<HTMLTextAreaElement | null>,
 ) => {
   requestAnimationFrame(() => {
-    const cursorEl = document.getElementById('cursor')
-    const el = inputEl.current
-    if (cursorEl && el) {
-      const rect = cursorEl.getBoundingClientRect()
-      if ('composing' in el.dataset) {
-        const height = 20
-        el.style.left = `${rect.left}px`
-        el.style.top = `${rect.bottom - height}px`
-        el.style.width = `100px`
-        el.style.height = `${height}px`
-        return
-      }
-      // a finger on the caret reaches the input, so iOS shows its own menu
-      // (Paste, Select All), small enough to leave the characters around it
-      // to the canvas
-      const height = Math.max(rect.height, CARET_TARGET)
-      el.style.left = `${rect.left + rect.width / 2 - CARET_TARGET / 2}px`
-      el.style.top = `${rect.top + rect.height / 2 - height / 2}px`
-      el.style.width = `${CARET_TARGET}px`
-      el.style.height = `${height}px`
-    }
+    if (inputEl.current) positionInput(inputEl.current)
   })
 }
 
@@ -730,6 +740,8 @@ const HiddenInput = (props: HiddenInputProps) => {
     let frame = 0
     const poll = () => {
       syncCaret('poll')
+      // the caret also moves with typing, undo, the document changing...
+      positionInput(inputEl)
       frame = requestAnimationFrame(poll)
     }
     const startPolling = () => {
