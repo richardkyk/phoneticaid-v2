@@ -1,3 +1,4 @@
+import { flushSync } from 'react-dom'
 import { create } from 'zustand'
 import { toast } from 'sonner'
 import { useCameraStore } from '@/lib/stores/camera-store'
@@ -101,8 +102,17 @@ export function EditMenu() {
             'px-3 whitespace-nowrap active:bg-neutral-600' +
             (i > 0 ? ' border-l border-neutral-600' : '')
           }
+          onPointerDown={(e) => {
+            // iOS shows its own Paste button to confirm reading the
+            // clipboard, and doesn't repaint until it's answered, so the menu
+            // goes invisible (but stays tappable) before then
+            if (item.action === paste) {
+              e.currentTarget.parentElement!.style.opacity = '0'
+            }
+          }}
           onClick={(e) => {
             e.stopPropagation()
+            flushSync(() => useEditMenuStore.getState().hide())
             item.action()
           }}
         >
