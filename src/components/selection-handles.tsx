@@ -116,7 +116,7 @@ function Handle(props: HandleProps) {
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerId !== drag.current?.pointerId) return
     drag.current = null
-    useEditMenuStore.getState().show('selection')
+    useEditMenuStore.getState().show()
     useTranslateStore.getState().translateSelection()
   }
 

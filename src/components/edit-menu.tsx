@@ -1,4 +1,3 @@
-import { flushSync } from 'react-dom'
 import { create } from 'zustand'
 import { toast } from 'sonner'
 import { useCameraStore } from '@/lib/stores/camera-store'
@@ -15,20 +14,20 @@ const GAP = 20
 const HEIGHT = 40
 
 interface EditMenuState {
-  // shown above the caret (only Paste and Select All make sense there) or
-  // the finger's selection
-  open: 'caret' | 'selection' | null
-  show: (open: 'caret' | 'selection') => void
+  // shown on the finger's selection
+  open: boolean
+  show: () => void
   hide: () => void
 }
 export const useEditMenuStore = create<EditMenuState>((set) => ({
-  open: null,
-  show: (open) => set({ open }),
-  hide: () => set({ open: null }),
+  open: false,
+  show: () => set({ open: true }),
+  hide: () => set({ open: false }),
 }))
 
-// The text field is hidden, so iOS never shows its own Cut/Copy/Paste menu
-// for it. This stands in for it on a finger's selection or caret.
+// iOS only shows its own Cut/Copy menu for selections in a real text field,
+// so this stands in for it on a finger's selection. (On the caret, the hidden
+// input gets iOS's own menu, see editor.tsx.)
 export function EditMenu() {
   const open = useEditMenuStore((state) => state.open)
   const document = useDocumentStore()
@@ -37,48 +36,30 @@ export function EditMenu() {
   const touchSelection = useCursorStore((state) => state.touchSelection)
   useCursorStore((state) => state.selectionStart)
   useCursorStore((state) => state.selectionEnd)
-  useCursorStore((state) => state.index)
-  useCursorStore((state) => state.virtual)
-  const cursor = useCursorStore.getState()
-  const selection = cursor.getSelection()
+  const selection = useCursorStore.getState().getSelection()
 
-  if (!open) return null
-  if (open === 'selection' && (!touchSelection || !selection)) return null
+  if (!open || !touchSelection || !selection) return null
 
   const layout = getLayout(pt, document.columns)
-  const start = caretViewportRect(
-    document,
-    layout,
-    camera,
-    selection?.start ?? cursor.getPosition(),
-  )
-  const end = selection
-    ? caretViewportRect(document, layout, camera, selection.end)
-    : start
+  const start = caretViewportRect(document, layout, camera, selection.start)
+  const end = caretViewportRect(document, layout, camera, selection.end)
   const top = Math.min(start.top, end.top)
   const bottom = Math.max(start.top + start.height, end.top + end.height)
   if (bottom < 0 || top > camera.viewport.height) return null
 
-  // above the text, as on iOS, unless that's off the top of the view or (for a
-  // selection) where its translation goes, which is above it in the lower
-  // half of the view
+  // above the text, as on iOS, unless that's off the top of the view or where
+  // its translation goes, which is above it in the lower half of the view
   const fitsAbove = top - GAP - HEIGHT > 0
-  const translationAbove = selection && bottom > camera.viewport.height / 2
+  const translationAbove = bottom > camera.viewport.height / 2
   const above = fitsAbove && !translationAbove
   const centerX =
     (Math.min(start.left, end.left) + Math.max(start.left, end.left)) / 2
 
-  const items: { label: string; action: () => void }[] = selection
-    ? [
-        { label: 'Cut', action: cut },
-        { label: 'Copy', action: copy },
-        { label: 'Paste', action: paste },
-        { label: 'Select All', action: selectAll },
-      ]
-    : [
-        { label: 'Paste', action: paste },
-        { label: 'Select All', action: selectAll },
-      ]
+  const items = [
+    { label: 'Cut', action: cut },
+    { label: 'Copy', action: copy },
+    { label: 'Select All', action: selectAll },
+  ]
 
   return (
     <div
@@ -102,17 +83,8 @@ export function EditMenu() {
             'px-3 whitespace-nowrap active:bg-neutral-600' +
             (i > 0 ? ' border-l border-neutral-600' : '')
           }
-          onPointerDown={(e) => {
-            // iOS shows its own Paste button to confirm reading the
-            // clipboard, and doesn't repaint until it's answered, so the menu
-            // goes invisible (but stays tappable) before then
-            if (item.action === paste) {
-              e.currentTarget.parentElement!.style.opacity = '0'
-            }
-          }}
           onClick={(e) => {
             e.stopPropagation()
-            flushSync(() => useEditMenuStore.getState().hide())
             item.action()
           }}
         >
@@ -167,19 +139,6 @@ function cut() {
   })
 }
 
-function paste() {
-  useEditMenuStore.getState().hide()
-  if (!navigator.clipboard?.readText) {
-    toast.error('Pasting from here needs a secure (https) connection')
-    return
-  }
-  // iOS asks first, with its own Paste button
-  navigator.clipboard
-    .readText()
-    .then((text) => usePieceTableStore.getState().insertAtCursor(text))
-    .catch(() => {})
-}
-
 function selectAll() {
   const cursor = useCursorStore.getState()
   cursor.selectAll()
@@ -189,5 +148,5 @@ function selectAll() {
   }
   // with handles, so it can be trimmed
   cursor.setTouchSelection(true)
-  useEditMenuStore.getState().show('selection')
+  useEditMenuStore.getState().show()
 }

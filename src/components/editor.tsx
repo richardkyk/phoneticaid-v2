@@ -233,7 +233,7 @@ export const Editor: React.FC<EditorProps> = (props) => {
       if (e.pointerType !== 'touch') {
         inputRef.current?.focus({ preventScroll: true })
       } else {
-        useEditMenuStore.getState().show('selection')
+        useEditMenuStore.getState().show()
       }
       useTranslateStore.getState().translateSelection()
 
@@ -415,18 +415,33 @@ export const Editor: React.FC<EditorProps> = (props) => {
   )
 }
 
+// px of the input a finger can press around the caret
+const CARET_TARGET = 24
+
 const moveIMEInputToCursor = (
   inputEl: React.RefObject<HTMLTextAreaElement | null>,
 ) => {
   requestAnimationFrame(() => {
     const cursorEl = document.getElementById('cursor')
-    if (cursorEl && inputEl.current) {
+    const el = inputEl.current
+    if (cursorEl && el) {
       const rect = cursorEl.getBoundingClientRect()
-      const height = 20
-      inputEl.current.style.left = `${rect.left}px`
-      inputEl.current.style.top = `${rect.bottom - height}px`
-      inputEl.current.style.width = `100px`
-      inputEl.current.style.height = `${height}px`
+      if ('composing' in el.dataset) {
+        const height = 20
+        el.style.left = `${rect.left}px`
+        el.style.top = `${rect.bottom - height}px`
+        el.style.width = `100px`
+        el.style.height = `${height}px`
+        return
+      }
+      // a finger on the caret reaches the input, so iOS shows its own menu
+      // (Paste, Select All), small enough to leave the characters around it
+      // to the canvas
+      const height = Math.max(rect.height, CARET_TARGET)
+      el.style.left = `${rect.left + rect.width / 2 - CARET_TARGET / 2}px`
+      el.style.top = `${rect.top + rect.height / 2 - height / 2}px`
+      el.style.width = `${CARET_TARGET}px`
+      el.style.height = `${height}px`
     }
   })
 }
@@ -503,9 +518,18 @@ const PAD_LINE = PAD_SIDE + PAD_SIDE
 const PAD_VALUE = [PAD_LINE, PAD_LINE, PAD_LINE].join('\n')
 const PAD_CARET = PAD_LINE.length + 1 + PAD_SIDE.length
 
+// where the input's caret rests, which moves when a finger taps the input
+// (-1: not known yet, taken from the next caret)
+let padHome = PAD_CARET
+// the input's text is all selected (iOS's Select All), standing for the whole
+// document being selected
+let padAllSelected = false
+
 const resetPadding = (el: HTMLTextAreaElement) => {
   if (el.value !== PAD_VALUE) el.value = PAD_VALUE
   el.setSelectionRange(PAD_CARET, PAD_CARET)
+  padHome = PAD_CARET
+  padAllSelected = false
 }
 
 // the line and column of an offset in the padding
@@ -544,12 +568,41 @@ const HiddenInput = (props: HiddenInputProps) => {
   const setFocused = useCursorStore((state) => state.setFocused)
 
   const composingRef = useRef(false)
+  // a finger is on the input (and until iOS has moved its caret for it)
+  const touchingRef = useRef(false)
+  const touchTimerRef = useRef(0)
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLTextAreaElement>) => {
+    useEditMenuStore.getState().hide()
+    if (e.pointerType !== 'touch') return
+    window.clearTimeout(touchTimerRef.current)
+    touchingRef.current = true
+  }
+  const handlePointerUp = (e: React.PointerEvent<HTMLTextAreaElement>) => {
+    if (e.pointerType !== 'touch') return
+    window.clearTimeout(touchTimerRef.current)
+    touchTimerRef.current = window.setTimeout(() => {
+      touchingRef.current = false
+      // the caret rests wherever the finger left it
+      padHome = -1
+    }, 300)
+  }
 
   useEffect(() => {
     const inputEl = props.ref.current
-    if (inputEl) resetPadding(inputEl)
+    if (inputEl) {
+      resetPadding(inputEl)
+      // off screen until the caret's drawn
+      inputEl.style.left = '-9999px'
+      moveIMEInputToCursor(props.ref)
+    }
+    // the caret moves on screen as the pages are panned or zoomed
+    const unsubscribe = useCameraStore.subscribe(() =>
+      moveIMEInputToCursor(props.ref),
+    )
     // autoFocus may have focused the input before React attached the focus handler
     setFocused(document.activeElement === inputEl && document.hasFocus())
+    return unsubscribe
   }, [])
 
   // the caret moved natively, e.g. by sliding on iOS's spacebar
@@ -560,9 +613,32 @@ const HiddenInput = (props: HiddenInputProps) => {
       caretDebug(source, inputEl)
       if (document.activeElement !== inputEl) return
       if (composingRef.current || inputEl.value !== PAD_VALUE) return
-      const offset = inputEl.selectionEnd
-      if (offset === PAD_CARET && inputEl.selectionStart === PAD_CARET) return
-      const from = padLineCol(PAD_CARET)
+      // a finger on the input moves its caret to where it pressed, which
+      // isn't a step of the spacebar trackpad
+      if (touchingRef.current) return
+      const { selectionStart, selectionEnd } = inputEl
+      if (selectionStart === 0 && selectionEnd === PAD_VALUE.length) {
+        // iOS's Select All selects the whole document; its Cut and Copy then
+        // copy that (see handleCopy)
+        if (!padAllSelected) {
+          useCursorStore.getState().selectAll()
+          padAllSelected = true
+        }
+        return
+      }
+      if (selectionStart !== selectionEnd) {
+        // e.g. iOS's Select, which picks some of the padding
+        padHome = -1
+        return
+      }
+      if (padAllSelected) {
+        padAllSelected = false
+        useCursorStore.getState().resetSelection()
+      }
+      const offset = selectionEnd
+      if (padHome === -1) padHome = offset
+      if (offset === padHome) return
+      const from = padLineCol(padHome)
       const to = padLineCol(offset)
       const keys: Array<string> = []
       const vertical = to.line - from.line
@@ -601,6 +677,18 @@ const HiddenInput = (props: HiddenInputProps) => {
     const onDocumentChange = () => syncCaret('document')
     const onInputChange = () => syncCaret('input')
 
+    // the document selection changed (a tap, a cut, a paste), so the input's
+    // Select All no longer stands for it
+    const unsubscribe = useCursorStore.subscribe((state, prev) => {
+      if (!padAllSelected) return
+      if (
+        state.selectionStart !== prev.selectionStart ||
+        state.selectionEnd !== prev.selectionEnd
+      ) {
+        resetPadding(inputEl)
+      }
+    })
+
     document.addEventListener('selectionchange', onDocumentChange)
     inputEl.addEventListener('selectionchange', onInputChange)
     inputEl.addEventListener('focus', startPolling)
@@ -608,6 +696,7 @@ const HiddenInput = (props: HiddenInputProps) => {
     if (document.activeElement === inputEl) startPolling()
     return () => {
       stopPolling()
+      unsubscribe()
       document.removeEventListener('selectionchange', onDocumentChange)
       inputEl.removeEventListener('selectionchange', onInputChange)
       inputEl.removeEventListener('focus', startPolling)
@@ -673,8 +762,9 @@ const HiddenInput = (props: HiddenInputProps) => {
     composingRef.current = true
     const inputEl = props.ref.current
     if (inputEl) {
-      inputEl.style.opacity = '1'
+      inputEl.dataset.composing = ''
       inputEl.focus({ preventScroll: true })
+      moveIMEInputToCursor(props.ref)
     }
   }
 
@@ -690,7 +780,8 @@ const HiddenInput = (props: HiddenInputProps) => {
     const inputEl = props.ref.current
     if (inputEl) {
       resetPadding(inputEl)
-      inputEl.style.opacity = '0'
+      delete inputEl.dataset.composing
+      moveIMEInputToCursor(props.ref)
     }
   }
 
@@ -698,12 +789,18 @@ const HiddenInput = (props: HiddenInputProps) => {
     <textarea
       autoFocus
       ref={props.ref}
-      className="fixed resize-none bg-white text-xl w-[100px] focus:border-red-500 opacity-0 shadow-[0_0_0_1px_rgba(0,0,0,0.1)] pointer-events-none focus:outline-amber-200"
+      // Not fully transparent, or iOS treats it as hidden and gives it no
+      // menu; its text, caret and selection are transparent instead. While
+      // composing it shows the text being composed.
+      className="fixed resize-none overflow-hidden pointer-events-none pointer-coarse:focus:pointer-events-auto touch-none bg-white text-xl opacity-[0.02] text-transparent caret-transparent selection:bg-transparent outline-none data-[composing]:opacity-100 data-[composing]:text-black data-[composing]:caret-auto data-[composing]:shadow-[0_0_0_1px_rgba(0,0,0,0.1)]"
       rows={1}
       onKeyDown={(e) => {
         caretDebug(`key ${e.key}`, e.currentTarget)
         handleEditorKeyDown(e, props.ref)
       }}
+      onPointerDown={handlePointerDown}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
       onFocus={handleFocus}
       onBlur={handleBlur}
       onInput={handleInput}
@@ -835,19 +932,7 @@ function touchGestures(actionsRef: React.RefObject<TouchActions>) {
       lastTap = { time: now, x: e.clientX, y: e.clientY }
       // tapping pinyin picks its reading
       if (onPinyin) useReadingsStore.getState().setPicking(index)
-      else {
-        const before = useCursorStore.getState()
-        const caretBefore =
-          before.focused && !before.getSelection()
-            ? `${before.index}:${before.virtual}`
-            : null
-        actionsRef.current.placeCaret(e.clientX, e.clientY)
-        // tapping the caret again offers to paste, as on iOS
-        const after = useCursorStore.getState()
-        if (caretBefore === `${after.index}:${after.virtual}`) {
-          useEditMenuStore.getState().show('caret')
-        }
-      }
+      else actionsRef.current.placeCaret(e.clientX, e.clientY)
       // reveals the word's pinyin and shows its dictionary card
       useRevealStore.getState().setHovered(index >= 0 ? index : null, onPinyin)
       return
@@ -861,7 +946,7 @@ function touchGestures(actionsRef: React.RefObject<TouchActions>) {
     // the finger's on the page, so it isn't moved
     useCursorStore.getState().selectRange(start, end, false)
     useCursorStore.getState().setTouchSelection(true)
-    useEditMenuStore.getState().show('selection')
+    useEditMenuStore.getState().show()
     useTranslateStore.getState().translateSelection()
   }
 
@@ -872,16 +957,11 @@ function touchGestures(actionsRef: React.RefObject<TouchActions>) {
       return
     }
     const index = cellIndex(e.target)
-    const { pointerId, clientX: x, clientY: y } = e
+    const { pointerId } = e
     const timer = window.setTimeout(() => {
       cancelPress()
       lastTap = null
-      // past the text: the caret goes there, with the option to paste
-      if (index < 0) {
-        actionsRef.current.placeCaret(x, y)
-        useEditMenuStore.getState().show('caret')
-        return
-      }
+      if (index < 0) return
       const word = wordRange(index)
       actionsRef.current.closeKeyboard()
       useCursorStore.getState().selectRange(word[0], word[1], false)
