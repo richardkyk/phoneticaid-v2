@@ -410,7 +410,7 @@ export const Editor: React.FC<EditorProps> = (props) => {
       </div>
       <SelectionHandles indexAtPoint={indexAtPoint} />
       <EditMenu />
-      <HiddenInput ref={inputRef} />
+      <HiddenInput ref={inputRef} placeCaret={placeCaret} />
     </Fragment>
   )
 }
@@ -563,6 +563,24 @@ const caretDebug = (source: string, el: HTMLTextAreaElement) => {
 
 interface HiddenInputProps {
   ref: React.RefObject<HTMLTextAreaElement | null>
+  // puts the document's caret at a point in client px
+  placeCaret: (x: number, y: number) => void
+}
+
+// iOS's Select picks a word of the input's padding, so the word at the
+// document's caret is selected instead, as a finger's selection
+const selectWordAtCaret = () => {
+  const cursor = useCursorStore.getState()
+  const text = getText(useProjectsStore.getState().getActiveProject().pt)
+  let index = Math.min(cursor.index, text.length - 1)
+  // the caret's just after a word
+  if (index > 0 && /\s/.test(text[index] ?? '')) index -= 1
+  if (index < 0 || /\s/.test(text[index] ?? '')) return
+  const [start, end] = wordRange(index)
+  cursor.selectRange(start, end, false)
+  cursor.setTouchSelection(true)
+  useEditMenuStore.getState().show()
+  useTranslateStore.getState().translateSelection()
 }
 const HiddenInput = (props: HiddenInputProps) => {
   const setFocused = useCursorStore((state) => state.setFocused)
@@ -572,21 +590,65 @@ const HiddenInput = (props: HiddenInputProps) => {
   const touchingRef = useRef(false)
   const touchTimerRef = useRef(0)
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLTextAreaElement>) => {
-    useEditMenuStore.getState().hide()
-    if (e.pointerType !== 'touch') return
-    window.clearTimeout(touchTimerRef.current)
-    touchingRef.current = true
-  }
-  const handlePointerUp = (e: React.PointerEvent<HTMLTextAreaElement>) => {
-    if (e.pointerType !== 'touch') return
-    window.clearTimeout(touchTimerRef.current)
-    touchTimerRef.current = window.setTimeout(() => {
-      touchingRef.current = false
-      // the caret rests wherever the finger left it
-      padHome = -1
-    }, 300)
-  }
+  const placeCaretRef = useRef(props.placeCaret)
+  placeCaretRef.current = props.placeCaret
+
+  // A finger on the input: iOS moves the input's caret (in its padding) to
+  // where it presses and drags, with its magnifier, so the document's caret
+  // follows the finger instead. Touch events, as iOS's own gesture may take
+  // over from pointer events.
+  useEffect(() => {
+    const inputEl = props.ref.current
+    if (!inputEl) return
+    let start: { x: number; y: number } | null = null
+    let dragging = false
+    const handleStart = (e: TouchEvent) => {
+      caretDebug(`touchstart ${e.touches.length}`, inputEl)
+      useEditMenuStore.getState().hide()
+      window.clearTimeout(touchTimerRef.current)
+      touchingRef.current = true
+      const touch = e.touches[0]
+      start =
+        e.touches.length === 1 ? { x: touch.clientX, y: touch.clientY } : null
+      dragging = false
+    }
+    const handleMove = (e: TouchEvent) => {
+      caretDebug('touchmove', inputEl)
+      const touch = e.touches[0]
+      if (!start || !touch) return
+      if (
+        !dragging &&
+        Math.hypot(touch.clientX - start.x, touch.clientY - start.y) <
+          TOUCH_SLOP
+      ) {
+        return
+      }
+      dragging = true
+      placeCaretRef.current(touch.clientX, touch.clientY)
+    }
+    const handleEnd = (e: TouchEvent) => {
+      caretDebug(e.type, inputEl)
+      if (e.touches.length > 0) return
+      start = null
+      window.clearTimeout(touchTimerRef.current)
+      touchTimerRef.current = window.setTimeout(() => {
+        touchingRef.current = false
+        // the input's caret rests wherever the finger left it
+        padHome = -1
+        dragging = false
+      }, 300)
+    }
+    inputEl.addEventListener('touchstart', handleStart, { passive: true })
+    inputEl.addEventListener('touchmove', handleMove, { passive: true })
+    inputEl.addEventListener('touchend', handleEnd)
+    inputEl.addEventListener('touchcancel', handleEnd)
+    return () => {
+      inputEl.removeEventListener('touchstart', handleStart)
+      inputEl.removeEventListener('touchmove', handleMove)
+      inputEl.removeEventListener('touchend', handleEnd)
+      inputEl.removeEventListener('touchcancel', handleEnd)
+    }
+  }, [])
 
   useEffect(() => {
     const inputEl = props.ref.current
@@ -627,8 +689,9 @@ const HiddenInput = (props: HiddenInputProps) => {
         return
       }
       if (selectionStart !== selectionEnd) {
-        // e.g. iOS's Select, which picks some of the padding
-        padHome = -1
+        // iOS's Select (or a double tap), which picks some of the padding
+        resetPadding(inputEl)
+        selectWordAtCaret()
         return
       }
       if (padAllSelected) {
@@ -798,9 +861,6 @@ const HiddenInput = (props: HiddenInputProps) => {
         caretDebug(`key ${e.key}`, e.currentTarget)
         handleEditorKeyDown(e, props.ref)
       }}
-      onPointerDown={handlePointerDown}
-      onPointerUp={handlePointerUp}
-      onPointerCancel={handlePointerUp}
       onFocus={handleFocus}
       onBlur={handleBlur}
       onInput={handleInput}
