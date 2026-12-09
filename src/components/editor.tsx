@@ -14,6 +14,7 @@ import { sentenceAt } from '@/lib/sentences'
 import { getAnalysis } from '@/lib/words'
 import { gridToPosition } from '@/lib/layout'
 import { SelectionHandles } from './selection-handles'
+import { EditMenu, useEditMenuStore } from './edit-menu'
 import { useRevealStore } from '@/lib/stores/reveal-store'
 import { useReadingsStore } from '@/lib/stores/readings-store'
 import { useUiStore } from '@/lib/stores/ui-store'
@@ -231,6 +232,8 @@ export const Editor: React.FC<EditorProps> = (props) => {
       // a finger's selection is for reading, so the keyboard stays closed
       if (e.pointerType !== 'touch') {
         inputRef.current?.focus({ preventScroll: true })
+      } else {
+        useEditMenuStore.getState().show('selection')
       }
       useTranslateStore.getState().translateSelection()
 
@@ -284,6 +287,7 @@ export const Editor: React.FC<EditorProps> = (props) => {
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     lastPointerTypeRef.current = e.pointerType
+    useEditMenuStore.getState().hide()
     // while the settings drawer's open the pages can be panned and zoomed to
     // see its changes, and a tap only closes it
     drawerPressRef.current = useUiStore.getState().settingsDrawerOpen
@@ -405,6 +409,7 @@ export const Editor: React.FC<EditorProps> = (props) => {
         {props.children}
       </div>
       <SelectionHandles indexAtPoint={indexAtPoint} />
+      <EditMenu />
       <HiddenInput ref={inputRef} />
     </Fragment>
   )
@@ -431,6 +436,7 @@ const handleEditorKeyDown = (
   inputRef: React.RefObject<HTMLTextAreaElement | null>,
 ) => {
   moveIMEInputToCursor(inputRef)
+  useEditMenuStore.getState().hide()
   const cursor = useCursorStore.getState()
   const pieceTable = usePieceTableStore.getState()
   const history = useHistoryStore.getState()
@@ -623,6 +629,7 @@ const HiddenInput = (props: HiddenInputProps) => {
 
   const handleInput = (e: React.FormEvent<HTMLTextAreaElement>) => {
     const ev = e.nativeEvent as InputEvent
+    useEditMenuStore.getState().hide()
     if (ev.inputType === 'insertText' && ev.data) {
       e.preventDefault()
       usePieceTableStore.getState().insertAtCursor(ev.data)
@@ -828,7 +835,19 @@ function touchGestures(actionsRef: React.RefObject<TouchActions>) {
       lastTap = { time: now, x: e.clientX, y: e.clientY }
       // tapping pinyin picks its reading
       if (onPinyin) useReadingsStore.getState().setPicking(index)
-      else actionsRef.current.placeCaret(e.clientX, e.clientY)
+      else {
+        const before = useCursorStore.getState()
+        const caretBefore =
+          before.focused && !before.getSelection()
+            ? `${before.index}:${before.virtual}`
+            : null
+        actionsRef.current.placeCaret(e.clientX, e.clientY)
+        // tapping the caret again offers to paste, as on iOS
+        const after = useCursorStore.getState()
+        if (caretBefore === `${after.index}:${after.virtual}`) {
+          useEditMenuStore.getState().show('caret')
+        }
+      }
       // reveals the word's pinyin and shows its dictionary card
       useRevealStore.getState().setHovered(index >= 0 ? index : null, onPinyin)
       return
@@ -842,6 +861,7 @@ function touchGestures(actionsRef: React.RefObject<TouchActions>) {
     // the finger's on the page, so it isn't moved
     useCursorStore.getState().selectRange(start, end, false)
     useCursorStore.getState().setTouchSelection(true)
+    useEditMenuStore.getState().show('selection')
     useTranslateStore.getState().translateSelection()
   }
 
@@ -852,11 +872,16 @@ function touchGestures(actionsRef: React.RefObject<TouchActions>) {
       return
     }
     const index = cellIndex(e.target)
-    const { pointerId } = e
+    const { pointerId, clientX: x, clientY: y } = e
     const timer = window.setTimeout(() => {
       cancelPress()
       lastTap = null
-      if (index < 0) return
+      // past the text: the caret goes there, with the option to paste
+      if (index < 0) {
+        actionsRef.current.placeCaret(x, y)
+        useEditMenuStore.getState().show('caret')
+        return
+      }
       const word = wordRange(index)
       actionsRef.current.closeKeyboard()
       useCursorStore.getState().selectRange(word[0], word[1], false)

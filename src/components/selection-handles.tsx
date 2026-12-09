@@ -8,6 +8,7 @@ import { getLayout } from '@/lib/layout'
 import type { Position } from '@/lib/layout'
 import { isVertical } from '@/lib/geometry'
 import { caretViewportRect } from '@/lib/popover'
+import { useEditMenuStore } from './edit-menu'
 
 // size of the knob, and of the area around it a finger can grab
 const KNOB = 12
@@ -100,6 +101,7 @@ function Handle(props: HandleProps) {
       dy: centerY - e.clientY,
     }
     e.currentTarget.setPointerCapture(e.pointerId)
+    useEditMenuStore.getState().hide()
   }
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const d = drag.current
@@ -114,6 +116,7 @@ function Handle(props: HandleProps) {
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerId !== drag.current?.pointerId) return
     drag.current = null
+    useEditMenuStore.getState().show('selection')
     useTranslateStore.getState().translateSelection()
   }
 
