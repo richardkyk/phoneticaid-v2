@@ -230,10 +230,9 @@ export const Editor: React.FC<EditorProps> = (props) => {
         autoPanRef.current = null
       }
       // a finger's selection is for reading, so the keyboard stays closed
+      // (its Cut/Copy menu shows when it's tapped)
       if (e.pointerType !== 'touch') {
         inputRef.current?.focus({ preventScroll: true })
-      } else {
-        useEditMenuStore.getState().show()
       }
       useTranslateStore.getState().translateSelection()
 
@@ -287,6 +286,8 @@ export const Editor: React.FC<EditorProps> = (props) => {
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     lastPointerTypeRef.current = e.pointerType
+    // a tap on a finger's selection toggles it (see touchGestures)
+    const menuWasOpen = useEditMenuStore.getState().open
     useEditMenuStore.getState().hide()
     // while the settings drawer's open the pages can be panned and zoomed to
     // see its changes, and a tap only closes it
@@ -314,7 +315,7 @@ export const Editor: React.FC<EditorProps> = (props) => {
 
     // a finger pans, so selecting takes a long press (or a double tap)
     if (e.pointerType === 'touch') {
-      touch.handlePointerDown(e)
+      touch.handlePointerDown(e, menuWasOpen)
       return
     }
 
@@ -1143,6 +1144,8 @@ function touchGestures(actionsRef: React.RefObject<TouchActions>) {
     index: number
     // the finger's on the character's pinyin
     onPinyin: boolean
+    // the Cut/Copy menu was showing when the finger went down
+    menuWasOpen: boolean
     timer: number
   } | null = null
   let lastTap: { time: number; x: number; y: number } | null = null
@@ -1167,7 +1170,7 @@ function touchGestures(actionsRef: React.RefObject<TouchActions>) {
 
   const handleUp = (e: PointerEvent) => {
     if (!press || e.pointerId !== press.pointerId) return
-    const { index, onPinyin } = press
+    const { index, onPinyin, menuWasOpen } = press
     cancelPress()
     const now = performance.now()
     const doubleTap =
@@ -1177,6 +1180,19 @@ function touchGestures(actionsRef: React.RefObject<TouchActions>) {
         DOUBLE_TAP_DISTANCE
     if (!doubleTap) {
       lastTap = { time: now, x: e.clientX, y: e.clientY }
+      // a tap on a finger's selection shows (or hides) its Cut/Copy menu
+      // rather than putting the caret there; a tap off it does that
+      const cursor = useCursorStore.getState()
+      const selection = cursor.touchSelection && cursor.getSelection()
+      if (
+        selection &&
+        index >= selection.start.index &&
+        index < selection.end.index &&
+        !onPinyin
+      ) {
+        if (!menuWasOpen) useEditMenuStore.getState().show()
+        return
+      }
       // tapping pinyin picks its reading
       if (onPinyin) useReadingsStore.getState().setPicking(index)
       else actionsRef.current.placeCaret(e.clientX, e.clientY)
@@ -1193,11 +1209,10 @@ function touchGestures(actionsRef: React.RefObject<TouchActions>) {
     // the finger's on the page, so it isn't moved
     useCursorStore.getState().selectRange(start, end, false)
     useCursorStore.getState().setTouchSelection(true)
-    useEditMenuStore.getState().show()
     useTranslateStore.getState().translateSelection()
   }
 
-  const handlePointerDown = (e: React.PointerEvent) => {
+  const handlePointerDown = (e: React.PointerEvent, menuWasOpen: boolean) => {
     // a second finger is a pinch
     if (press) {
       cancelPress()
@@ -1216,7 +1231,15 @@ function touchGestures(actionsRef: React.RefObject<TouchActions>) {
       actionsRef.current.followPointer(pointerId, word)
     }, LONG_PRESS_MS)
     const onPinyin = pinyinAt(e.target) >= 0
-    press = { pointerId, x: e.clientX, y: e.clientY, index, onPinyin, timer }
+    press = {
+      pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      index,
+      onPinyin,
+      menuWasOpen,
+      timer,
+    }
     window.addEventListener('pointermove', handleMove)
     window.addEventListener('pointerup', handleUp)
     window.addEventListener('pointercancel', cancelPress)
