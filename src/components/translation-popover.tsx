@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { Loader, XIcon } from 'lucide-react'
 import { useCameraStore } from '@/lib/stores/camera-store'
 import { useCursorStore } from '@/lib/stores/cursor-store'
+import { useRevealStore } from '@/lib/stores/reveal-store'
 import { useTranslateStore } from '@/lib/stores/translate-store'
 import type { DocumentStore } from '@/lib/stores/document-store'
 import type { Layout } from '@/lib/layout'
@@ -11,6 +12,7 @@ import type { TextAnalysis } from '@/lib/words'
 import { toDisplayScript } from '@/lib/script'
 import { providerLabel } from '@/lib/translate/providers'
 import { Button } from './ui/button'
+import { isLookedUp } from './dictionary-card'
 
 const WIDTH = 320
 // px between a finger's selection and the popover, clear of its handle
@@ -43,6 +45,10 @@ export function TranslationPopover(props: TranslationPopoverProps) {
   useCursorStore((state) => state.selectionEnd)
   const selection = useCursorStore.getState().getSelection()
   const touchSelection = useCursorStore((state) => state.touchSelection)
+  // its word's dictionary card is shown there instead
+  const lookedUp = useRevealStore((state) =>
+    isLookedUp(state.lookUp, selection?.start.index, selection?.end.index),
+  )
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -52,7 +58,7 @@ export function TranslationPopover(props: TranslationPopoverProps) {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [])
 
-  if (!enabled || !translation || !selection) return null
+  if (!enabled || !translation || !selection || lookedUp) return null
   if (
     selection.start.index !== translation.start ||
     selection.end.index !== translation.end

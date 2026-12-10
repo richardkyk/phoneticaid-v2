@@ -18,6 +18,8 @@ import type { TextAnalysis } from '@/lib/words'
 import { toDisplayScript } from '@/lib/script'
 
 const WIDTH = 280
+// px between a finger's selection and the card, clear of its handle
+const TOUCH_GAP = 24
 // how long the pointer rests on a word before its card is shown
 const DELAY = 300
 // meanings shown per reading
@@ -28,7 +30,7 @@ const MAX_MEANINGS = 6
 function useCardWord(analysis: TextAnalysis) {
   // only the character, as clicking its pinyin picks its reading
   const hovered = useRevealStore((state) =>
-    state.onPinyin ? null : state.hovered,
+    state.onPinyin || !state.card ? null : state.hovered,
   )
   const word = hovered === null ? -1 : (analysis.wordAt[hovered] ?? -1)
   const [shown, setShown] = useState(-1)
@@ -52,14 +54,36 @@ function useCardWord(analysis: TextAnalysis) {
   return shown === word ? analysis.words[word] : undefined
 }
 
+// the selected word, while it's still selected, when it was looked up
+function useLookedUpWord(analysis: TextAnalysis) {
+  const lookUp = useRevealStore((state) => state.lookUp)
+  const selected = useCursorStore((state) =>
+    isLookedUp(lookUp, state.selectionStart?.index, state.selectionEnd?.index),
+  )
+  if (!selected || !lookUp) return undefined
+  return analysis.words[analysis.wordAt[lookUp.start] ?? -1]
+}
+
+export const isLookedUp = (
+  lookUp: { start: number; end: number } | null,
+  a: number | undefined,
+  b: number | undefined,
+) =>
+  !!lookUp &&
+  a !== undefined &&
+  b !== undefined &&
+  Math.min(a, b) === lookUp.start &&
+  Math.max(a, b) === lookUp.end
+
 interface DictionaryCardProps {
   document: DocumentStore
   layout: Layout
   analysis: TextAnalysis
 }
-// The meanings of the word under the pointer (or tapped), beside it, from
-// CC-CEDICT (credited on the card, as its license asks). Not shown while text
-// is selected, which has the translation instead.
+// The meanings of the word under the pointer, beside it, from CC-CEDICT
+// (credited on the card, as its license asks). Not shown while text is
+// selected, which has the translation instead, unless the selection's word was
+// looked up from the Cut/Copy menu.
 export function DictionaryCard(props: DictionaryCardProps) {
   const { document, layout, analysis } = props
   const enabled = useUiStore((state) => state.dictionary)
@@ -72,8 +96,10 @@ export function DictionaryCard(props: DictionaryCardProps) {
   )
   // picking a reading has its own popover there
   const picking = useReadingsStore((state) => state.picking !== null)
-  const word = useCardWord(analysis)
-  const showing = enabled && !selecting && !picking && !!word
+  const hoveredWord = useCardWord(analysis)
+  const lookedUp = useLookedUpWord(analysis)
+  const word = lookedUp ?? (selecting ? undefined : hoveredWord)
+  const showing = enabled && !picking && !!word
   const form = word ? dictionaryForm(word.text) : ''
   const shard = word ? shardOf(form) : -1
   const dictionary = useDictionaryStore((state) => state.shards[shard])
@@ -84,7 +110,9 @@ export function DictionaryCard(props: DictionaryCardProps) {
 
   if (!showing) return null
 
-  const style = popoverStyle(document, layout, camera, word.start, WIDTH)
+  const style = lookedUp
+    ? popoverStyle(document, layout, camera, word.end - 1, WIDTH, TOUCH_GAP)
+    : popoverStyle(document, layout, camera, word.start, WIDTH)
   if (!style) return null
 
   // one syllable per character, shown run together

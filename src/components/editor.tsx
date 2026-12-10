@@ -1196,8 +1196,11 @@ function touchGestures(actionsRef: React.RefObject<TouchActions>) {
       // tapping pinyin picks its reading
       if (onPinyin) useReadingsStore.getState().setPicking(index)
       else actionsRef.current.placeCaret(e.clientX, e.clientY)
-      // reveals the word's pinyin and shows its dictionary card
-      useRevealStore.getState().setHovered(index >= 0 ? index : null, onPinyin)
+      // reveals the word's pinyin (its dictionary card is in the menu of a
+      // long press's selection)
+      useRevealStore
+        .getState()
+        .setHovered(index >= 0 ? index : null, onPinyin, false)
       return
     }
     lastTap = null
