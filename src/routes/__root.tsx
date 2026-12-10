@@ -8,6 +8,16 @@ import { SyncRunner } from '@/components/account-menu'
 
 import appCss from '../styles.css?url'
 
+// ?debug=caret stays on for the tab (see caretDebug in editor.tsx), as
+// opening a project drops the query
+if (typeof window !== 'undefined') {
+  try {
+    if (window.location.search.includes('debug=caret')) {
+      sessionStorage.setItem('debug-caret', '1')
+    }
+  } catch {}
+}
+
 export const Route = createRootRoute({
   head: () => ({
     meta: [

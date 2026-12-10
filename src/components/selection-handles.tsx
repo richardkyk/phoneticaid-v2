@@ -93,12 +93,16 @@ function Handle(props: HandleProps) {
     e.preventDefault()
     e.stopPropagation()
     // dragged from where it was grabbed, so the finger doesn't cover the
-    // caret it's moving
+    // caret it's moving. The caret's rect is relative to the editor (below
+    // the header), the pointer to the page.
+    const origin = (
+      e.currentTarget.offsetParent as HTMLElement | null
+    )?.getBoundingClientRect()
     drag.current = {
       pointerId: e.pointerId,
       fixed: props.other.index,
-      dx: centerX - e.clientX,
-      dy: centerY - e.clientY,
+      dx: centerX + (origin?.left ?? 0) - e.clientX,
+      dy: centerY + (origin?.top ?? 0) - e.clientY,
     }
     e.currentTarget.setPointerCapture(e.pointerId)
     useEditMenuStore.getState().hide()
