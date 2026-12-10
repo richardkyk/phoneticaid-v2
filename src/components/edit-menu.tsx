@@ -142,11 +142,8 @@ function cut() {
 function selectAll() {
   const cursor = useCursorStore.getState()
   cursor.selectAll()
-  if (!cursor.getSelection()) {
-    useEditMenuStore.getState().hide()
-    return
-  }
+  // tapping the selection brings the menu back
+  useEditMenuStore.getState().hide()
   // with handles, so it can be trimmed
-  cursor.setTouchSelection(true)
-  useEditMenuStore.getState().show()
+  if (cursor.getSelection()) cursor.setTouchSelection(true)
 }

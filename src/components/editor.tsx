@@ -691,8 +691,8 @@ const selectWordAtCaret = () => {
   if (index < 0 || /\s/.test(text[index] ?? '')) return
   const [start, end] = wordRange(index)
   cursor.selectRange(start, end, false)
+  // (its Cut/Copy menu shows when it's tapped)
   cursor.setTouchSelection(true)
-  useEditMenuStore.getState().show()
   useTranslateStore.getState().translateSelection()
 }
 const HiddenInput = (props: HiddenInputProps) => {
