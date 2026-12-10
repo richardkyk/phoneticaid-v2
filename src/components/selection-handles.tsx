@@ -120,6 +120,8 @@ function Handle(props: HandleProps) {
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerId !== drag.current?.pointerId) return
     drag.current = null
+    // its Cut/Copy menu, hidden while dragging
+    useEditMenuStore.getState().show()
     useTranslateStore.getState().translateSelection()
   }
 

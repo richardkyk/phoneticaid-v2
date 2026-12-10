@@ -230,9 +230,11 @@ export const Editor: React.FC<EditorProps> = (props) => {
         autoPanRef.current = null
       }
       // a finger's selection is for reading, so the keyboard stays closed
-      // (its Cut/Copy menu shows when it's tapped)
+      // (with its Cut/Copy menu, once the finger's lifted, as on iOS)
       if (e.pointerType !== 'touch') {
         inputRef.current?.focus({ preventScroll: true })
+      } else {
+        useEditMenuStore.getState().show()
       }
       useTranslateStore.getState().translateSelection()
 
@@ -691,8 +693,8 @@ const selectWordAtCaret = () => {
   if (index < 0 || /\s/.test(text[index] ?? '')) return
   const [start, end] = wordRange(index)
   cursor.selectRange(start, end, false)
-  // (its Cut/Copy menu shows when it's tapped)
   cursor.setTouchSelection(true)
+  useEditMenuStore.getState().show()
   useTranslateStore.getState().translateSelection()
 }
 const HiddenInput = (props: HiddenInputProps) => {
@@ -1212,6 +1214,7 @@ function touchGestures(actionsRef: React.RefObject<TouchActions>) {
     // the finger's on the page, so it isn't moved
     useCursorStore.getState().selectRange(start, end, false)
     useCursorStore.getState().setTouchSelection(true)
+    useEditMenuStore.getState().show()
     useTranslateStore.getState().translateSelection()
   }
 
