@@ -447,15 +447,17 @@ const getPadAdvance = (el: HTMLTextAreaElement) => {
   return padAdvance
 }
 
-// While a finger drags the input's caret, the input stays where it was (iOS
-// keeps working out the caret from where the input was when the drag began),
-// at this origin
+// While a finger's on the input, it stays where it was (iOS keeps working out
+// its caret, and its magnifier, from where the input was when the finger went
+// down), at this origin
 let frozenOrigin: { left: number; top: number } | null = null
 // a finger is on the input
 let inputTouched = false
 // when the dragged caret last moved, and where to
 let lastDragAt = 0
 let lastDragOffset = -1
+// the finger's moves reach the page, so the caret follows the finger itself
+let fingerDragging = false
 
 // where the input's caret is on screen, for an offset in the padding
 const padPoint = (el: HTMLTextAreaElement, offset: number) => {
@@ -750,7 +752,12 @@ const HiddenInput = (props: HiddenInputProps) => {
       window.clearTimeout(touchTimerRef.current)
       touchingRef.current = true
       inputTouched = true
+      frozenOrigin = null
       positionInput(inputEl)
+      frozenOrigin = {
+        left: parseFloat(inputEl.style.left) || 0,
+        top: parseFloat(inputEl.style.top) || 0,
+      }
       lastTouchRef.current = performance.now()
       const touch = e.touches[0]
       start =
@@ -770,6 +777,7 @@ const HiddenInput = (props: HiddenInputProps) => {
         return
       }
       dragging = true
+      fingerDragging = true
       placeCaretRef.current(touch.clientX, touch.clientY)
     }
     const endTouch = () => {
@@ -777,6 +785,7 @@ const HiddenInput = (props: HiddenInputProps) => {
       inputTouched = false
       lastDragOffset = -1
       dragging = false
+      fingerDragging = false
       start = null
       frozenOrigin = null
       const { selectionStart, selectionEnd } = inputEl
@@ -879,16 +888,9 @@ const HiddenInput = (props: HiddenInputProps) => {
         // the finger's dragging the input's caret (iOS's magnifier, which
         // sends the page no touchmoves): the document's caret goes where the
         // finger is. A tap leaves the caret be (see positionInput).
-        if (selectionEnd === PAD_CARET && !frozenOrigin) return
-        if (
-          frozenOrigin &&
-          performance.now() - Math.max(lastDragAt, lastTouchRef.current) > 3000
-        ) {
-          // the finger's end never arrived
-          window.clearTimeout(touchTimerRef.current)
-          endTouchRef.current()
-          return
-        }
+        if (selectionEnd === PAD_CARET && lastDragOffset === -1) return
+        // (the finger's own moves, when they come, say where it is)
+        if (fingerDragging) return
         if (selectionEnd === lastDragOffset) return
         lastDragOffset = selectionEnd
         const point = dragPoint(inputEl)
@@ -927,12 +929,11 @@ const HiddenInput = (props: HiddenInputProps) => {
     let frame = 0
     const poll = () => {
       // the finger's end never arrived (e.g. when the tap brought up iOS's
-      // menu), and it isn't dragging the caret: the input is let go of, so it
+      // menu), as nothing's moved for a while: the input is let go of, so it
       // doesn't keep covering the page
       if (
         touchingRef.current &&
-        !frozenOrigin &&
-        performance.now() - lastTouchRef.current > 2000
+        performance.now() - Math.max(lastDragAt, lastTouchRef.current) > 3000
       ) {
         window.clearTimeout(touchTimerRef.current)
         endTouchRef.current()
