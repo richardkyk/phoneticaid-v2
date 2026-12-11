@@ -317,6 +317,9 @@ export const Editor: React.FC<EditorProps> = (props) => {
 
     // a finger pans, so selecting takes a long press (or a double tap)
     if (e.pointerType === 'touch') {
+      // a long press on the caret drags it, with iOS's magnifier, as in a
+      // text field, rather than selecting the word there too
+      if (onCaretTarget(inputRef.current, e.clientX, e.clientY)) return
       touch.handlePointerDown(e, menuWasOpen)
       return
     }
@@ -528,6 +531,23 @@ const positionInput = (el: HTMLTextAreaElement) => {
   if ('composing' in el.dataset) return
   if (el.scrollLeft !== 0) el.scrollLeft = 0
   if (el.scrollTop !== 0) el.scrollTop = 0
+}
+
+// The finger's on the target around the caret, which is the focused input's
+// (see positionInput), so iOS has the press, for its menu or its magnifier
+const onCaretTarget = (
+  inputEl: HTMLTextAreaElement | null,
+  x: number,
+  y: number,
+) => {
+  if (!inputEl || document.activeElement !== inputEl) return false
+  const rect = document.getElementById('cursor')?.getBoundingClientRect()
+  if (!rect) return false
+  const targetHeight = Math.min(Math.max(rect.height, CARET_TARGET), 40)
+  return (
+    Math.abs(x - (rect.left + rect.width / 2)) <= CARET_TARGET / 2 &&
+    Math.abs(y - (rect.top + rect.height / 2)) <= targetHeight / 2
+  )
 }
 
 const moveIMEInputToCursor = (
