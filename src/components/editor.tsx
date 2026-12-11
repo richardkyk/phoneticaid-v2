@@ -416,6 +416,10 @@ export const Editor: React.FC<EditorProps> = (props) => {
     }
     moveIMEInputToCursor(inputRef)
     inputRef.current?.focus({ preventScroll: true })
+    // a tap near the keyboard brings the caret up clear of it
+    if (lastPointerTypeRef.current === 'touch') {
+      requestAnimationFrame(() => useCursorStore.getState().focus())
+    }
   }
 
   return (

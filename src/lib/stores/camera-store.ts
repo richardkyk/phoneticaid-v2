@@ -41,7 +41,10 @@ interface CameraState {
   content: Size
   // whether the camera has been placed over the pages yet
   ready: boolean
+  // px of the viewport's bottom covered by the on-screen keyboard
+  keyboardHeight: number
   setViewport: (size: Size) => void
+  setKeyboardHeight: (height: number) => void
   setContent: (size: Size) => void
   panBy: (dx: number, dy: number) => void
   // zooms keeping the point under `anchor` (viewport px, the centre by
@@ -96,6 +99,10 @@ export const useCameraStore = create<CameraState>()(
         viewport: { width: 0, height: 0 },
         content: { width: 0, height: 0 },
         ready: false,
+        keyboardHeight: 0,
+        setKeyboardHeight: (keyboardHeight) => {
+          if (get().keyboardHeight !== keyboardHeight) set({ keyboardHeight })
+        },
         setViewport: (viewport) => {
           set({ viewport })
           placeInitially()
@@ -150,7 +157,12 @@ export const useCameraStore = create<CameraState>()(
           )
         },
         reveal: (rect, margin = 100) => {
-          const { x, y, zoom, viewport: v } = get()
+          const { x, y, zoom, viewport, keyboardHeight } = get()
+          // (what the keyboard leaves of it)
+          const v = {
+            width: viewport.width,
+            height: Math.max(viewport.height - keyboardHeight, 0),
+          }
           const marginX = Math.min(margin, v.width / 4)
           const marginY = Math.min(margin, v.height / 4)
           const left = rect.x * zoom + x

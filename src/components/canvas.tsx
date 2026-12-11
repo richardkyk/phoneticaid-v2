@@ -1,5 +1,6 @@
 import { useLayoutEffect } from 'react'
 import { useCameraStore } from '@/lib/stores/camera-store'
+import { useCursorStore } from '@/lib/stores/cursor-store'
 
 // ms the camera has to be still before the pages are redrawn sharp at the new zoom
 const SETTLE_DELAY = 150
@@ -82,6 +83,27 @@ export function useCanvas(
       }),
     )
     resizeObserver.observe(viewportEl)
+
+    // The on-screen keyboard covers the bottom of the view without resizing
+    // it (only the visual viewport shrinks), so the caret is kept clear of it,
+    // as in Notes. iOS also hides its magnifier while its caret's under the
+    // keyboard.
+    const vv = window.visualViewport
+    const handleKeyboard = () => {
+      if (!vv) return
+      const bottom = viewportEl.getBoundingClientRect().bottom
+      const covered = Math.max(
+        0,
+        Math.round(bottom - (vv.offsetTop + vv.height)),
+      )
+      const opened = covered > camera().keyboardHeight
+      camera().setKeyboardHeight(covered)
+      if (opened && useCursorStore.getState().focused) {
+        useCursorStore.getState().focus()
+      }
+    }
+    vv?.addEventListener('resize', handleKeyboard)
+    vv?.addEventListener('scroll', handleKeyboard)
 
     // wheel zooms are added up and applied once a frame, as browsers can send
     // several wheel events a frame
@@ -249,6 +271,8 @@ export function useCanvas(
     return () => {
       unsubscribe()
       resizeObserver.disconnect()
+      vv?.removeEventListener('resize', handleKeyboard)
+      vv?.removeEventListener('scroll', handleKeyboard)
       window.clearTimeout(settleTimer)
       window.clearTimeout(wheelGestureTimer)
       if (wheelZoomFrame !== undefined) cancelAnimationFrame(wheelZoomFrame)
