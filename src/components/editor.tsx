@@ -388,6 +388,9 @@ export const Editor: React.FC<EditorProps> = (props) => {
     // it closed the settings drawer, rather than opening the keyboard
     if (drawerPressRef.current) return
     if (lastPointerTypeRef.current === 'touch') {
+      // the click after a finger on the caret (e.g. dragging it with iOS's
+      // magnifier) is on the input, which keeps the keyboard
+      if (e.target === inputRef.current) return
       // tapping off the pages closes the keyboard, as elsewhere on phones
       if (!(e.target as HTMLElement).closest('[data-page]')) {
         closeKeyboard()
