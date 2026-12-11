@@ -277,7 +277,10 @@ export const Editor: React.FC<EditorProps> = (props) => {
 
   // closes the on-screen keyboard while a finger selects, so it doesn't
   // cover the translation
-  const closeKeyboard = () => inputRef.current?.blur()
+  const closeKeyboard = () => {
+    if (inputRef.current) caretDebug('closeKeyboard', inputRef.current)
+    inputRef.current?.blur()
+  }
 
   const touch = useTouchGestures({ followPointer, placeCaret, closeKeyboard })
 
@@ -387,10 +390,22 @@ export const Editor: React.FC<EditorProps> = (props) => {
     e.preventDefault()
     // it closed the settings drawer, rather than opening the keyboard
     if (drawerPressRef.current) return
+    if (inputRef.current) {
+      const target = e.target as HTMLElement
+      caretDebug(
+        `click ${target.tagName.toLowerCase()}${target.closest('[data-page]') ? ' page' : ''}`,
+        inputRef.current,
+      )
+    }
     if (lastPointerTypeRef.current === 'touch') {
       // the click after a finger on the caret (e.g. dragging it with iOS's
-      // magnifier) is on the input, which keeps the keyboard
-      if (e.target === inputRef.current) return
+      // magnifier) keeps the keyboard, wherever it lands
+      if (
+        e.target === inputRef.current ||
+        performance.now() - inputTouchEndedAt < 1000
+      ) {
+        return
+      }
       // tapping off the pages closes the keyboard, as elsewhere on phones
       if (!(e.target as HTMLElement).closest('[data-page]')) {
         closeKeyboard()
@@ -458,6 +473,8 @@ let lastDragAt = 0
 let lastDragOffset = -1
 // the finger's moves reach the page, so the caret follows the finger itself
 let fingerDragging = false
+// when a finger last left the input
+let inputTouchEndedAt = -Infinity
 
 // where the input's caret is on screen, for an offset in the padding
 const padPoint = (el: HTMLTextAreaElement, offset: number) => {
@@ -807,6 +824,7 @@ const HiddenInput = (props: HiddenInputProps) => {
     endTouchRef.current = endTouch
     const handleEnd = (e: TouchEvent) => {
       if (!touchingRef.current || e.touches.length > 0) return
+      inputTouchEndedAt = performance.now()
       caretDebug(e.type, inputEl)
       window.clearTimeout(touchTimerRef.current)
       touchTimerRef.current = window.setTimeout(endTouch, 300)
