@@ -187,7 +187,7 @@ export const Cursor = (props: CursorProps) => {
 
 type HighlightSpan = { row: number; startCol: number; endCol: number } // inclusive endCol
 
-function getHighlightSpans(
+export function getHighlightSpans(
   start: GridPoint | null,
   end: GridPoint | null,
   maxCols: number,

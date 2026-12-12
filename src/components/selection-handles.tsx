@@ -10,6 +10,7 @@ import { isVertical } from '@/lib/geometry'
 import { caretViewportRect } from '@/lib/popover'
 import { clamp } from '@/lib/utils'
 import { useEditMenuStore } from './edit-menu'
+import { useMagnifierStore } from './magnifier-loupe'
 
 // size of the knob, and of the area around it a finger can grab
 const KNOB = 12
@@ -84,6 +85,7 @@ function Handle(props: HandleProps) {
   const drag = useRef<{
     pointerId: number
     fixed: number
+    activeSide: 'start' | 'end'
     dx: number
     dy: number
     clientX: number
@@ -102,18 +104,43 @@ function Handle(props: HandleProps) {
         cancelAnimationFrame(autoPanRef.current)
         autoPanRef.current = null
       }
+      if (drag.current) {
+        drag.current = null
+        useMagnifierStore.getState().hide()
+      }
     }
   }, [])
+
+  const showMagnifier = (
+    clientX: number,
+    clientY: number,
+    activeSide: 'start' | 'end',
+  ) => {
+    const viewportEl = viewportRefRef.current.current
+    const selection = useCursorStore.getState().getSelection()
+    if (!viewportEl || !selection) return
+    const viewRect = viewportEl.getBoundingClientRect()
+    useMagnifierStore.getState().show({
+      kind: 'handle',
+      side: activeSide,
+      x: clientX - viewRect.left,
+      y: clientY - viewRect.top,
+      pos: selection[activeSide],
+    })
+  }
 
   const updateSelection = (clientX: number, clientY: number) => {
     const d = drag.current
     if (!d) return
     const index = indexAtPointRef.current(clientX + d.dx, clientY + d.dy)
     // the selection keeps at least a character
-    if (index === null || index === d.fixed) return
-    useCursorStore
-      .getState()
-      .selectRange(Math.min(index, d.fixed), Math.max(index, d.fixed), false)
+    if (index !== null && index !== d.fixed) {
+      d.activeSide = index < d.fixed ? 'start' : 'end'
+      useCursorStore
+        .getState()
+        .selectRange(Math.min(index, d.fixed), Math.max(index, d.fixed), false)
+    }
+    showMagnifier(clientX, clientY, d.activeSide)
   }
 
   const autoPan = (time: number) => {
@@ -187,6 +214,7 @@ function Handle(props: HandleProps) {
     drag.current = {
       pointerId: e.pointerId,
       fixed: props.other.index,
+      activeSide: side,
       dx: centerX + (origin?.left ?? 0) - e.clientX,
       dy: centerY + (origin?.top ?? 0) - e.clientY,
       clientX: e.clientX,
@@ -194,6 +222,7 @@ function Handle(props: HandleProps) {
     }
     e.currentTarget.setPointerCapture(e.pointerId)
     useEditMenuStore.getState().hide()
+    showMagnifier(e.clientX, e.clientY, side)
   }
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const d = drag.current
@@ -213,6 +242,7 @@ function Handle(props: HandleProps) {
       autoPanRef.current = null
     }
     lastPanTimeRef.current = null
+    useMagnifierStore.getState().hide()
     useEditMenuStore.getState().openSelection()
     useTranslateStore.getState().translateSelection()
   }

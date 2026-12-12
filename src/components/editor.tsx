@@ -12,6 +12,7 @@ import {
   clearEditMenuInteracting,
   useEditMenuStore,
 } from './edit-menu'
+import { MagnifierLoupe, useMagnifierStore } from './magnifier-loupe'
 import { HiddenInput, handleEditorKeyDown } from './hidden-input'
 import {
   TOUCH_SLOP,
@@ -68,6 +69,16 @@ const getRowColFromCoords = (
     row: clamp(pageIndex * linesPerPage + lineInPage, 0, rowsCount - 1),
     col: slot,
   }
+}
+
+// Converts client px to editor-viewport px.
+const clientToViewport = (
+  viewportEl: HTMLElement,
+  clientX: number,
+  clientY: number,
+) => {
+  const rect = viewportEl.getBoundingClientRect()
+  return { x: clientX - rect.left, y: clientY - rect.top }
 }
 
 // The page whose grid is closest to `y` (pages are stacked vertically)
@@ -150,6 +161,13 @@ export const Editor: React.FC<EditorProps> = (props) => {
 
     if (drag.kind === 'caret') {
       placeCaret(pointer.x, pointer.y)
+      const { x, y } = clientToViewport(viewportEl, pointer.x, pointer.y)
+      useMagnifierStore.getState().show({
+        kind: 'caret',
+        x,
+        y,
+        pos: useCursorStore.getState().getPosition(),
+      })
       return
     }
 
@@ -258,6 +276,7 @@ export const Editor: React.FC<EditorProps> = (props) => {
         autoPanRef.current = null
       }
       lastPanTimeRef.current = null
+      useMagnifierStore.getState().hide()
 
       window.removeEventListener('pointermove', handleDragMove)
       window.removeEventListener('pointerup', handleDragEnd)
@@ -291,6 +310,7 @@ export const Editor: React.FC<EditorProps> = (props) => {
         cancelAnimationFrame(autoPanRef.current)
         autoPanRef.current = null
       }
+      useMagnifierStore.getState().hide()
       window.removeEventListener('pointermove', handleDragMove)
       window.removeEventListener('pointerup', handleDragEnd)
       window.removeEventListener('pointercancel', handleDragEnd)
@@ -327,9 +347,18 @@ export const Editor: React.FC<EditorProps> = (props) => {
       moved: false,
     }
     pointerRef.current = { x: startX, y: startY }
-    if (props.viewportRef.current)
-      props.viewportRef.current.dataset.selecting = ''
+    const viewportEl = props.viewportRef.current
+    if (viewportEl) viewportEl.dataset.selecting = ''
     placeCaret(startX, startY)
+    if (viewportEl) {
+      const { x, y } = clientToViewport(viewportEl, startX, startY)
+      useMagnifierStore.getState().show({
+        kind: 'caret',
+        x,
+        y,
+        pos: useCursorStore.getState().getPosition(),
+      })
+    }
     window.addEventListener('pointermove', handleDragMove)
     window.addEventListener('pointerup', handleDragEnd)
     window.addEventListener('pointercancel', handleDragEnd)
@@ -510,6 +539,7 @@ export const Editor: React.FC<EditorProps> = (props) => {
         viewportRef={props.viewportRef}
       />
       <EditMenu />
+      <MagnifierLoupe />
       <HiddenInput ref={inputRef} />
     </Fragment>
   )
