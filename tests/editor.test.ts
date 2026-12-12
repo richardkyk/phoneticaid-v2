@@ -13,7 +13,9 @@ const editor = () => usePieceTableStore.getState()
 const history = () => useHistoryStore.getState()
 
 function load(text: string, columns: number) {
-  useProjectsStore.getState().getActiveProject()
+  if (!useProjectsStore.getState().getActiveProject().id) {
+    useProjectsStore.getState().addProject()
+  }
   useProjectsStore.getState().setActiveProjectAttribute({
     pt: {
       original: text,

@@ -46,7 +46,7 @@ function saveReadings(projectId: string, found: ChosenReadings) {
           paragraphs.has(p),
         ),
       )
-      return { ...project, readings }
+      return { ...project, readings, lastUpdated: Date.now() }
     }),
   })
 }
@@ -160,7 +160,7 @@ export function pickReading(index: number, syllable: string | null) {
           ([p, readings]) => paragraphs.has(p) && Object.keys(readings).length,
         ),
       )
-      return { ...project, pickedReadings }
+      return { ...project, pickedReadings, lastUpdated: Date.now() }
     }),
   })
 }

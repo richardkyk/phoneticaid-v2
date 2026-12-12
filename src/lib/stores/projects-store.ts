@@ -56,6 +56,25 @@ interface MultiProjectState {
   renameProject: (id: string, newId: string) => void
 }
 
+// shown while no project is active, e.g. before the first is made. Made on
+// first use, as document-store imports this module, and kept so it's the
+// same object each render
+let noProject: Project | undefined
+const getNoProject = () =>
+  (noProject ??= {
+    id: '',
+    title: '',
+    pt: blankPieceTable(),
+    doc: defaultDocumentState(),
+    lastUpdated: 0,
+  })
+
+const mostRecent = (projects: Project[]): Project | undefined =>
+  projects.reduce<Project | undefined>(
+    (latest, p) => (latest && latest.lastUpdated >= p.lastUpdated ? latest : p),
+    undefined,
+  )
+
 // shows the active project's page settings, without counting as an edit
 const loadDocument = (project: Project) =>
   useDocumentStore.setState({ ...defaultDocumentState(), ...project.doc })
@@ -69,13 +88,8 @@ export const useProjectsStore = create<MultiProjectState>()(
       deleted: {},
 
       getActiveProject: () => {
-        const activeId = get().activeId
-        if (!activeId) return get().addProject()
-
-        const project = get().projects.find((p) => p.id === activeId)
-        if (!project) return get().addProject()
-
-        return project
+        const { projects, activeId } = get()
+        return projects.find((p) => p.id === activeId) ?? getNoProject()
       },
       setActiveProject: (id) => {
         const project = get().projects.find((p) => p.id === id)
@@ -89,16 +103,13 @@ export const useProjectsStore = create<MultiProjectState>()(
         loadDocument(project)
       },
       setActiveProjectAttribute: (attr) => {
-        const projects = structuredClone(get().projects)
-        const projectIndex = projects.findIndex((p) => p.id === get().activeId)
-        if (projectIndex === -1) return
-
-        projects.splice(projectIndex, 1, {
-          ...projects[projectIndex],
-          ...attr,
-          lastUpdated: Date.now(),
+        const { projects, activeId } = get()
+        if (!projects.some((p) => p.id === activeId)) return
+        set({
+          projects: projects.map((p) =>
+            p.id === activeId ? { ...p, ...attr, lastUpdated: Date.now() } : p,
+          ),
         })
-        set({ projects: projects })
       },
       addProject: () => {
         const nextProjectCount = get().projectCount + 1
@@ -143,9 +154,7 @@ export const useProjectsStore = create<MultiProjectState>()(
         if (id !== get().activeId) return
 
         // the active project was deleted, switch to the most recently updated one
-        const [next] = [...projects].sort(
-          (a, b) => b.lastUpdated - a.lastUpdated,
-        )
+        const next = mostRecent(projects)
         useHistoryStore.getState().reset()
         set({ activeId: '' })
         if (next) get().setActiveProject(next.id)
@@ -156,6 +165,8 @@ export const useProjectsStore = create<MultiProjectState>()(
         let activeChanged = false
         let activeDeleted = false
         let changed = false
+        // projects whose parked undo history was for the text replaced
+        const replaced: string[] = []
 
         for (const remote of synced) {
           const local = projects.find((p) => p.id === remote.id)
@@ -190,6 +201,7 @@ export const useProjectsStore = create<MultiProjectState>()(
             ? projects.map((p) => (p.id === remote.id ? project : p))
             : [...projects, project]
           if (remote.id === get().activeId) activeChanged = true
+          else if (local) replaced.push(remote.id)
           changed = true
         }
 
@@ -202,13 +214,12 @@ export const useProjectsStore = create<MultiProjectState>()(
             useTranslateStore.getState().forgetProject(remote.id)
           }
         }
+        for (const id of replaced) useHistoryStore.getState().forgetProject(id)
 
         if (activeDeleted) {
           useHistoryStore.getState().reset()
           set({ activeId: '' })
-          const [next] = [...projects].sort(
-            (a, b) => b.lastUpdated - a.lastUpdated,
-          )
+          const next = mostRecent(projects)
           if (next) get().setActiveProject(next.id)
         } else if (activeChanged) {
           // the undo history and cursor were for the text it replaced
@@ -230,42 +241,30 @@ export const useProjectsStore = create<MultiProjectState>()(
     }),
     {
       name: 'multi-project-piece-table',
-      partialize: (state) => {
-        const projects = structuredClone(state.projects)
-        const activeProjectId = projects.findIndex(
-          (p) => p.id === state.activeId,
-        )
-        if (activeProjectId >= 0) {
-          const activeProject = projects[activeProjectId]
-          const text = getText(activeProject.pt) // flatten piece table to string
-
-          projects.splice(activeProjectId, 1, {
-            ...activeProject,
-            pt: {
-              original: text,
-              add: '',
-              pieces: text.length
-                ? [{ buffer: 'original', start: 0, length: text.length }]
-                : [],
-            },
-          })
+      // the piece tables are stored as plain text
+      partialize: (state) => ({
+        projectCount: state.projectCount,
+        projects: state.projects.map((p) => ({
+          ...p,
+          pt: blankPieceTable(getText(p.pt)),
+        })),
+        activeId: state.activeId,
+        deleted: state.deleted,
+      }),
+      // an active project that's gone gives way to the most recent one
+      merge: (persisted, current) => {
+        const state = {
+          ...current,
+          ...(persisted as Partial<MultiProjectState>),
         }
-
-        return {
-          projectCount: state.projectCount,
-          projects: projects,
-          activeId: state.activeId,
-          deleted: state.deleted,
+        if (!state.projects.some((p) => p.id === state.activeId)) {
+          state.activeId = mostRecent(state.projects)?.id ?? ''
         }
+        return state
       },
       onRehydrateStorage: () => (state) => {
-        if (!state) return
-        const activeId = state.activeId
-        if (!activeId) return
-
-        const project = state.projects.find((p) => p.id === activeId)
-        if (!project) return
-        loadDocument(project)
+        const project = state?.getActiveProject()
+        if (project?.id) loadDocument(project)
       },
     },
   ),

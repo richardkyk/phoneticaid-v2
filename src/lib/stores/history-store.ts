@@ -11,6 +11,9 @@ interface History {
   future: UndoAction[]
 }
 
+// edits kept for undo, so a long session's history doesn't grow without end
+const LIMIT = 500
+
 interface HistoryState extends History {
   // histories of the projects that aren't active, kept for this session only
   inactive: Record<string, History>
@@ -30,22 +33,28 @@ export const useHistoryStore = create<HistoryState>((set, get) => ({
   inactive: {},
   push: (action) =>
     set((state) => ({
-      past: [...state.past, action],
+      past: [...state.past, action].slice(-LIMIT),
       future: [],
     })),
   undo: () => {
     useCursorStore.getState().resetSelection()
-    const action = get().past.pop()
+    const action = get().past.at(-1)
     if (!action) return
     action.undo()
-    set((state) => ({ future: [action, ...state.future], past: state.past }))
+    set((state) => ({
+      past: state.past.slice(0, -1),
+      future: [action, ...state.future],
+    }))
   },
   redo: () => {
     useCursorStore.getState().resetSelection()
-    const action = get().future.shift()
+    const action = get().future[0]
     if (!action) return
     action.redo()
-    set((state) => ({ past: [...state.past, action], future: state.future }))
+    set((state) => ({
+      past: [...state.past, action],
+      future: state.future.slice(1),
+    }))
   },
   reset: () => {
     set({
