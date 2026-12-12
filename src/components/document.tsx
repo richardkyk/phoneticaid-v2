@@ -86,7 +86,7 @@ export const Document = () => {
   for (let i = first; i <= last; i++) visiblePages.push(i)
 
   return (
-    <div className="relative h-full">
+    <div className="relative h-full overflow-hidden">
       <Editor
         viewportRef={viewportRef}
         className="bg-muted/60 bg-[radial-gradient(var(--color-border)_1px,transparent_1px)]"

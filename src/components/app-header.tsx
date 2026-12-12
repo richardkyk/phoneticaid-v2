@@ -25,7 +25,7 @@ import { useIsMobile } from '@/hooks/use-mobile'
 
 export function AppHeader() {
   return (
-    <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
+    <header className="relative z-20 flex h-12 shrink-0 items-center gap-2 border-b bg-background px-4">
       {/* the title gives way on narrow screens */}
       <div className="flex min-w-0 flex-1 items-center gap-1">
         <Button variant="ghost" size="icon-sm" asChild title="All projects">
