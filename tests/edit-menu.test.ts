@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   computeEditMenuPosition,
@@ -13,6 +15,7 @@ import type { WritingMode } from '@/lib/geometry'
 import { buildLayout } from '@/lib/layout'
 import type { PieceTable } from '@/lib/piece-table'
 import { parseLexicon, useLexiconStore } from '@/lib/hsk'
+import { useCameraStore } from '@/lib/stores/camera-store'
 import { useCursorStore } from '@/lib/stores/cursor-store'
 import {
   defaultDocumentState,
@@ -23,7 +26,9 @@ import { useProjectsStore } from '@/lib/stores/projects-store'
 import { useReadingsStore } from '@/lib/stores/readings-store'
 import { useRevealStore } from '@/lib/stores/reveal-store'
 import { useTranslateStore } from '@/lib/stores/translate-store'
+import { useUiStore } from '@/lib/stores/ui-store'
 import {
+  EditMenu,
   clearEditMenuInteracting,
   isEditMenuInteracting,
   markEditMenuInteracting,
@@ -672,5 +677,189 @@ describe('touch gestures and caret selection helpers', () => {
     markEditMenuInteracting()
     clearEditMenuInteracting()
     expect(isEditMenuInteracting()).toBe(false)
+  })
+
+  it('does not auto-translate on touch double-tap, triple-tap, or selectWordAtCaret when translate is enabled', () => {
+    const originalTranslateSelection =
+      useTranslateStore.getState().translateSelection
+    const translateSelection = vi.fn()
+    useTranslateStore.setState({ translate: true, translateSelection })
+
+    try {
+      const gestures = createTouchGestures(() => actions)
+      const target = makeCell(1)
+
+      // Tap 1
+      gestures.handlePointerDown(
+        { pointerId: 1, clientX: 60, clientY: 60, target },
+        false,
+      )
+      dispatchPointer('pointerup', { pointerId: 1, clientX: 60, clientY: 60 })
+
+      // Tap 2 -> word selection
+      now += 150
+      gestures.handlePointerDown(
+        { pointerId: 2, clientX: 60, clientY: 60, target },
+        false,
+      )
+      dispatchPointer('pointerup', { pointerId: 2, clientX: 60, clientY: 60 })
+      expect(useCursorStore.getState().getSelection()?.end.index).toBe(2)
+      expect(useEditMenuStore.getState().mode).toBe('selection')
+      expect(translateSelection).not.toHaveBeenCalled()
+
+      // Tap 3 -> sentence selection
+      now += 150
+      gestures.handlePointerDown(
+        { pointerId: 3, clientX: 60, clientY: 60, target },
+        true,
+      )
+      dispatchPointer('pointerup', { pointerId: 3, clientX: 60, clientY: 60 })
+      expect(useCursorStore.getState().getSelection()?.end.index).toBe(5)
+      expect(useEditMenuStore.getState().mode).toBe('selection')
+      expect(translateSelection).not.toHaveBeenCalled()
+
+      // Caret menu Select action
+      useCursorStore.getState().resetSelection()
+      useCursorStore.getState().setCursor({
+        index: 1,
+        virtual: 0,
+        affinity: 'downstream',
+      })
+      expect(selectWordAtCaret()).toBe(true)
+      expect(useEditMenuStore.getState().mode).toBe('selection')
+      expect(translateSelection).not.toHaveBeenCalled()
+    } finally {
+      useTranslateStore.setState({
+        translateSelection: originalTranslateSelection,
+      })
+    }
+  })
+})
+
+describe('EditMenu selection actions', () => {
+  let container: HTMLDivElement
+  let root: ReturnType<typeof createRoot>
+  let originalTranslateSelection: () => void
+  let translateSpy: ReturnType<typeof vi.fn<() => void>>
+
+  beforeEach(() => {
+    ;(
+      globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+    ).IS_REACT_ACT_ENVIRONMENT = true
+    originalTranslateSelection = useTranslateStore.getState().translateSelection
+    translateSpy = vi.fn<() => void>()
+
+    loadDoc('你好世界。')
+    useCameraStore.setState({
+      x: 20,
+      y: 20,
+      zoom: 1,
+      viewport: { width: 390, height: 844 },
+      keyboardHeight: 0,
+    })
+    useUiStore.setState({ dictionary: true })
+    useRevealStore.getState().setLookUp(null)
+    useTranslateStore.setState({
+      translate: true,
+      current: null,
+      translateSelection: translateSpy,
+    })
+    useCursorStore.getState().selectRange(0, 2, false)
+    useCursorStore.getState().setTouchSelection(true)
+    useEditMenuStore.getState().openSelection()
+
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+  })
+
+  afterEach(() => {
+    act(() => {
+      root.unmount()
+    })
+    useTranslateStore.setState({
+      translateSelection: originalTranslateSelection,
+    })
+    useRevealStore.getState().setLookUp(null)
+    document.body.innerHTML = ''
+    ;(
+      globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+    ).IS_REACT_ACT_ENVIRONMENT = false
+  })
+
+  const renderMenu = () => {
+    act(() => {
+      root.render(createElement(EditMenu))
+    })
+  }
+
+  const buttonLabels = () =>
+    Array.from(container.querySelectorAll('button')).map((b) => b.textContent)
+
+  it('orders Translate alongside Dictionary and hides Translate when disabled', () => {
+    renderMenu()
+    expect(buttonLabels()).toEqual([
+      'Cut',
+      'Copy',
+      'Paste',
+      'Translate',
+      'Dictionary',
+      'Select All',
+    ])
+
+    act(() => {
+      useTranslateStore.setState({ translate: false })
+    })
+    expect(buttonLabels()).toEqual([
+      'Cut',
+      'Copy',
+      'Paste',
+      'Dictionary',
+      'Select All',
+    ])
+  })
+
+  it('Translate action hides menu, clears prior lookup, blurs textarea, and triggers translation', () => {
+    useRevealStore.getState().setLookUp({ start: 0, end: 2 })
+    const textarea = document.createElement('textarea')
+    document.body.appendChild(textarea)
+    textarea.focus()
+    expect(document.activeElement).toBe(textarea)
+
+    renderMenu()
+    const button = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent === 'Translate',
+    )
+    expect(button).toBeDefined()
+
+    act(() => {
+      button!.click()
+    })
+
+    expect(useEditMenuStore.getState().mode).toBe('closed')
+    expect(useRevealStore.getState().lookUp).toBeNull()
+    expect(document.activeElement).not.toBe(textarea)
+    expect(translateSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('Dictionary action hides menu, blurs textarea, and sets lookup on the selection', () => {
+    const textarea = document.createElement('textarea')
+    document.body.appendChild(textarea)
+    textarea.focus()
+    expect(document.activeElement).toBe(textarea)
+
+    renderMenu()
+    const button = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent === 'Dictionary',
+    )
+    expect(button).toBeDefined()
+
+    act(() => {
+      button!.click()
+    })
+
+    expect(useEditMenuStore.getState().mode).toBe('closed')
+    expect(document.activeElement).not.toBe(textarea)
+    expect(useRevealStore.getState().lookUp).toEqual({ start: 0, end: 2 })
   })
 })

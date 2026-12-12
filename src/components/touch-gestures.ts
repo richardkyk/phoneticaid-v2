@@ -1,5 +1,4 @@
 import { useCursorStore } from '@/lib/stores/cursor-store'
-import { useTranslateStore } from '@/lib/stores/translate-store'
 import { activeAnalysis, useProjectsStore } from '@/lib/stores/projects-store'
 import { getText } from '@/lib/piece-table'
 import { sentenceAt } from '@/lib/sentences'
@@ -42,7 +41,6 @@ export const selectWordAtCaret = () => {
   cursor.selectRange(start, end, false)
   cursor.setTouchSelection(true)
   useEditMenuStore.getState().openSelection()
-  useTranslateStore.getState().translateSelection()
   return true
 }
 
@@ -227,7 +225,6 @@ export function createTouchGestures(getActions: () => TouchActions) {
     cursor.selectRange(start, end, false)
     cursor.setTouchSelection(true)
     useEditMenuStore.getState().openSelection()
-    useTranslateStore.getState().translateSelection()
   }
 
   const handleUp = (e: PointerEvent) => {

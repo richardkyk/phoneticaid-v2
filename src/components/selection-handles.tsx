@@ -3,7 +3,6 @@ import { useCameraStore } from '@/lib/stores/camera-store'
 import { useCursorStore, useSelection } from '@/lib/stores/cursor-store'
 import { useDocumentStore } from '@/lib/stores/document-store'
 import { useProjectsStore } from '@/lib/stores/projects-store'
-import { useTranslateStore } from '@/lib/stores/translate-store'
 import { getLayout } from '@/lib/layout'
 import type { Position } from '@/lib/layout'
 import { isVertical } from '@/lib/geometry'
@@ -24,7 +23,6 @@ interface SelectionHandlesProps {
   viewportRef: React.RefObject<HTMLDivElement | null>
 }
 // Handles at either end of a finger's selection, dragged to move that end.
-// The selection is translated again once a handle is let go.
 export function SelectionHandles(props: SelectionHandlesProps) {
   const touchSelection = useCursorStore((state) => state.touchSelection)
   const selection = useSelection()
@@ -244,7 +242,6 @@ function Handle(props: HandleProps) {
     lastPanTimeRef.current = null
     useMagnifierStore.getState().hide()
     useEditMenuStore.getState().openSelection()
-    useTranslateStore.getState().translateSelection()
   }
 
   return (

@@ -292,14 +292,15 @@ export const Editor: React.FC<EditorProps> = (props) => {
       }
 
       // A reading-mode touch selection keeps the keyboard closed and shows
-      // EditMenu on pointer up; mouse/pen selection keeps keyboard focus.
+      // EditMenu on pointer up; mouse/pen selection keeps keyboard focus and
+      // auto-translates.
       if (e.pointerType !== 'touch') {
         inputRef.current?.focus({ preventScroll: true })
+        useTranslateStore.getState().translateSelection()
       } else {
         suppressNextClickRef.current = true
         useEditMenuStore.getState().openSelection()
       }
-      useTranslateStore.getState().translateSelection()
     },
     [handleDragMove],
   )

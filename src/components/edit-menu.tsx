@@ -153,8 +153,15 @@ function OpenEditMenu(props: OpenEditMenuProps) {
             layout.length > 0 &&
             selection.start.index === 0 &&
             selection.end.index === layout.length
+          const translateAction = () => {
+            useEditMenuStore.getState().hide()
+            useRevealStore.getState().setLookUp(null)
+            blurFocusedTextarea()
+            useTranslateStore.getState().translateSelection()
+          }
           const lookUp = () => {
             useEditMenuStore.getState().hide()
+            blurFocusedTextarea()
             useRevealStore.getState().setLookUp({
               start: selection.start.index,
               end: selection.end.index,
@@ -164,6 +171,9 @@ function OpenEditMenu(props: OpenEditMenuProps) {
             { label: 'Cut', action: cut },
             { label: 'Copy', action: copy },
             { label: 'Paste', action: () => void paste(), isPaste: true },
+            ...(translateEnabled
+              ? [{ label: 'Translate', action: translateAction }]
+              : []),
             ...(dictionary && oneWord
               ? [{ label: 'Dictionary', action: lookUp }]
               : []),
@@ -186,7 +196,7 @@ function OpenEditMenu(props: OpenEditMenuProps) {
           : { width: rect.width, height: rect.height },
       )
     }
-  }, [itemsKey])
+  }, [itemsKey, camera.viewport.width])
 
   const target =
     mode === 'selection'
@@ -289,14 +299,14 @@ function OpenEditMenu(props: OpenEditMenuProps) {
     >
       <div
         ref={menuRef}
-        className="flex overflow-hidden rounded-xl bg-neutral-900/95 text-[13px] font-medium text-white shadow-xl ring-1 ring-white/10 backdrop-blur-md"
+        className="flex max-w-[calc(100vw-16px)] overflow-x-auto overflow-y-hidden rounded-xl bg-neutral-900/95 text-xs font-medium text-white shadow-xl ring-1 ring-white/10 backdrop-blur-md [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {items.map((item, i) => (
           <button
             key={item.label}
             type="button"
             className={
-              'min-h-10 px-3.5 whitespace-nowrap active:bg-white/20' +
+              'min-h-10 shrink-0 px-2.5 whitespace-nowrap active:bg-white/20' +
               (i > 0 ? ' border-l border-white/15' : '')
             }
             onPointerDown={() => {
@@ -444,6 +454,12 @@ async function paste() {
   }
   if (result.status === 'unavailable') {
     toast('Use your keyboard to paste (menu Paste requires HTTPS)')
+  }
+}
+
+function blurFocusedTextarea() {
+  if (document.activeElement instanceof HTMLTextAreaElement) {
+    document.activeElement.blur()
   }
 }
 
