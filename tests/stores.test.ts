@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { getText } from '@/lib/piece-table'
 import { parseLexicon, useLexiconStore } from '@/lib/hsk'
 import { useCursorStore } from '@/lib/stores/cursor-store'
+import { useCameraStore } from '@/lib/stores/camera-store'
 import { useHistoryStore } from '@/lib/stores/history-store'
 import { deleteAtCursor, insertAtCursor } from '@/lib/stores/piece-table-store'
 import { useProjectsStore } from '@/lib/stores/projects-store'
@@ -208,5 +209,54 @@ describe('readings', () => {
     } finally {
       vi.unstubAllGlobals()
     }
+  })
+})
+
+describe('camera initial placement', () => {
+  beforeEach(() => {
+    useCameraStore.setState({
+      x: 0,
+      y: 0,
+      zoom: 1,
+      viewport: { width: 0, height: 0 },
+      content: { width: 0, height: 0 },
+      startAnchor: null,
+      ready: false,
+    })
+  })
+
+  it('aligns to the leading left text start when the page is wider than a mobile viewport', () => {
+    const cam = useCameraStore.getState()
+    cam.setContent(
+      { width: 1120, height: 790 },
+      { left: 75, right: 115, top: 75, align: 'left' },
+    )
+    cam.setViewport({ width: 390, height: 844 })
+    const { x, y } = useCameraStore.getState()
+    // First character's left edge (75px) lands at FIT_PADDING (24px) from viewport left.
+    expect(x).toBe(24 - 75)
+    expect(y).toBe(24)
+  })
+
+  it('aligns to the leading right text start for RTL or vertical-RL modes on mobile', () => {
+    const cam = useCameraStore.getState()
+    cam.setContent(
+      { width: 1120, height: 790 },
+      { left: 1005, right: 1045, top: 75, align: 'right' },
+    )
+    cam.setViewport({ width: 390, height: 844 })
+    const { x } = useCameraStore.getState()
+    // First character's right edge (1045px) lands at FIT_PADDING (24px) from viewport right.
+    expect(x).toBe(390 - 24 - 1045)
+  })
+
+  it('centers horizontally when the page fits inside a desktop viewport', () => {
+    const cam = useCameraStore.getState()
+    cam.setContent(
+      { width: 800, height: 1100 },
+      { left: 75, right: 115, top: 75, align: 'left' },
+    )
+    cam.setViewport({ width: 1200, height: 900 })
+    expect(useCameraStore.getState().x).toBe(200)
   })
 })

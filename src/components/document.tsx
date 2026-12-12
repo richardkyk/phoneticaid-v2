@@ -1,4 +1,5 @@
 import { getLayout, paginate } from '@/lib/layout'
+import { charRect } from '@/lib/geometry'
 import { useDocumentStore } from '@/lib/stores/document-store'
 import { Page } from './page'
 import { Editor } from './editor'
@@ -59,11 +60,27 @@ export const Document = () => {
   const pageHeight = document.pageHeight() * document.mmY
   const contentHeight = pageTop(pages.length, pageHeight) - PAGE_GAP
 
+  const firstChar = charRect(document, 0, 0)
+  const startLeft = firstChar.x * document.mmX
+  const startRight = (firstChar.x + firstChar.width) * document.mmX
+  const startTop = firstChar.y * document.mmY
+  const startAlign: 'left' | 'right' =
+    document.writingMode === 'horizontal-rtl' ||
+    document.writingMode === 'vertical-rl'
+      ? 'right'
+      : 'left'
+
   useLayoutEffect(() => {
-    useCameraStore
-      .getState()
-      .setContent({ width: pageWidth, height: contentHeight })
-  }, [pageWidth, contentHeight])
+    useCameraStore.getState().setContent(
+      { width: pageWidth, height: contentHeight },
+      {
+        left: startLeft,
+        right: startRight,
+        top: startTop,
+        align: startAlign,
+      },
+    )
+  }, [pageWidth, contentHeight, startLeft, startRight, startTop, startAlign])
 
   // only the pages in view are rendered
   const [first, last] = useCameraStore(

@@ -29,6 +29,13 @@ interface Size {
 }
 export interface Rect extends Point, Size {}
 
+export interface ContentStartAnchor {
+  left: number
+  right: number
+  top: number
+  align: 'left' | 'right'
+}
+
 interface CameraState {
   // a world point is drawn at world * zoom + (x, y), in px relative to the viewport
   x: number
@@ -37,13 +44,15 @@ interface CameraState {
   viewport: Size
   // size of the pages in the world
   content: Size
+  // where the first character starts in world px, used for initial framing
+  startAnchor: ContentStartAnchor | null
   // whether the camera has been placed over the pages yet
   ready: boolean
   // px of the viewport's bottom covered by the on-screen keyboard
   keyboardHeight: number
   setViewport: (size: Size) => void
   setKeyboardHeight: (height: number) => void
-  setContent: (size: Size) => void
+  setContent: (size: Size, startAnchor?: ContentStartAnchor) => void
   panBy: (dx: number, dy: number) => void
   // zooms keeping the point under `anchor` (viewport px, the centre by
   // default) in the same place on screen
@@ -77,12 +86,30 @@ export const useCameraStore = create<CameraState>()(
         })
       }
 
-      // centres the pages horizontally with the first page at the top
+      // Centres the pages horizontally when they fit, or aligns to where text
+      // starts (left for LTR/vertical-LR, right for RTL/vertical-RL) when the
+      // zoomed page is wider than the viewport (e.g. on phones).
       const placeInitially = () => {
-        const { viewport: v, content: c, zoom, ready } = get()
+        const { viewport: v, content: c, startAnchor, zoom, ready } = get()
         if (ready || !v.width || !c.width) return
         set({ ready: true })
-        place((v.width - c.width * zoom) / 2, FIT_PADDING, zoom)
+        const scaledWidth = c.width * zoom
+        let initialX: number
+        if (scaledWidth <= v.width) {
+          initialX = (v.width - scaledWidth) / 2
+        } else if (startAnchor) {
+          initialX =
+            startAnchor.align === 'right'
+              ? v.width - FIT_PADDING - startAnchor.right * zoom
+              : FIT_PADDING - startAnchor.left * zoom
+        } else {
+          initialX = FIT_PADDING
+        }
+        const initialY =
+          startAnchor && startAnchor.top * zoom + FIT_PADDING > 140
+            ? 72 - startAnchor.top * zoom
+            : FIT_PADDING
+        place(initialX, initialY, zoom)
       }
 
       const centre = (): Point => ({
@@ -96,6 +123,7 @@ export const useCameraStore = create<CameraState>()(
         zoom: 1,
         viewport: { width: 0, height: 0 },
         content: { width: 0, height: 0 },
+        startAnchor: null,
         ready: false,
         keyboardHeight: 0,
         setKeyboardHeight: (keyboardHeight) => {
@@ -107,8 +135,10 @@ export const useCameraStore = create<CameraState>()(
           const { x, y, zoom } = get()
           place(x, y, zoom)
         },
-        setContent: (content) => {
-          set({ content })
+        setContent: (content, startAnchor) => {
+          set(
+            startAnchor !== undefined ? { content, startAnchor } : { content },
+          )
           placeInitially()
           const { x, y, zoom } = get()
           place(x, y, zoom)
