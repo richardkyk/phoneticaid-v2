@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { create } from 'zustand'
 import { toast } from 'sonner'
 import { useCameraStore } from '@/lib/stores/camera-store'
@@ -51,9 +52,28 @@ export const useEditMenuStore = create<EditMenuState>((set) => ({
   hide: () => set({ mode: 'closed' }),
 }))
 
+// Tracks an in-flight tap inside EditMenu so an iOS Safari blur firing between
+// touchend and click does not unmount the menu before onClick runs.
+let menuInteracting = false
+let menuInteractTimer = 0
+
+export const isEditMenuInteracting = () => menuInteracting
+
+export const markEditMenuInteracting = () => {
+  menuInteracting = true
+  window.clearTimeout(menuInteractTimer)
+  menuInteractTimer = window.setTimeout(() => {
+    menuInteracting = false
+  }, 600)
+}
+
+export const clearEditMenuInteracting = () => {
+  menuInteracting = false
+  window.clearTimeout(menuInteractTimer)
+}
+
 export function EditMenu() {
   const mode = useEditMenuStore((state) => state.mode)
-  const focused = useCursorStore((state) => state.focused)
   const touchSelection = useCursorStore((state) => state.touchSelection)
   const selection = useSelection()
 
@@ -62,7 +82,7 @@ export function EditMenu() {
     if (!touchSelection || !selection) return null
     return <OpenEditMenu mode="selection" selection={selection} />
   }
-  if (selection || !focused) return null
+  if (selection) return null
   return <OpenEditMenu mode="caret" selection={null} />
 }
 
@@ -91,6 +111,7 @@ function OpenEditMenu(props: OpenEditMenuProps) {
   const revealCard = useRevealStore((state) => state.card)
   const pickingReading = useReadingsStore((state) => state.picking !== null)
 
+  const wrapperRef = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const [menuSize, setMenuSize] = useState({
     width: DEFAULT_MENU_WIDTH,
@@ -105,7 +126,7 @@ function OpenEditMenu(props: OpenEditMenuProps) {
     project.pickedReadings,
   )
 
-  const items: Array<{ label: string; action: () => void }> =
+  const items: Array<{ label: string; action: () => void; isPaste?: boolean }> =
     mode === 'caret'
       ? (() => {
           const text = getText(pt)
@@ -118,7 +139,7 @@ function OpenEditMenu(props: OpenEditMenuProps) {
             ...(text.length > 0
               ? [{ label: 'Select All', action: selectAll }]
               : []),
-            { label: 'Paste', action: () => void paste() },
+            { label: 'Paste', action: () => void paste(), isPaste: true },
           ]
         })()
       : (() => {
@@ -142,7 +163,7 @@ function OpenEditMenu(props: OpenEditMenuProps) {
           return [
             { label: 'Cut', action: cut },
             { label: 'Copy', action: copy },
-            { label: 'Paste', action: () => void paste() },
+            { label: 'Paste', action: () => void paste(), isPaste: true },
             ...(dictionary && oneWord
               ? [{ label: 'Dictionary', action: lookUp }]
               : []),
@@ -248,10 +269,20 @@ function OpenEditMenu(props: OpenEditMenuProps) {
 
   return (
     <div
+      ref={wrapperRef}
       className="absolute z-20 select-none [-webkit-touch-callout:none] print:hidden"
       style={{ left: pos.left, top: pos.top }}
-      // Keeps keyboard focus and active selection intact.
+      // Keeps keyboard focus and active selection intact without suppressing click.
+      onTouchStart={(e) => {
+        e.stopPropagation()
+        markEditMenuInteracting()
+      }}
       onPointerDown={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        markEditMenuInteracting()
+      }}
+      onMouseDown={(e) => {
         e.preventDefault()
         e.stopPropagation()
       }}
@@ -268,8 +299,24 @@ function OpenEditMenu(props: OpenEditMenuProps) {
               'min-h-10 px-3.5 whitespace-nowrap active:bg-white/20' +
               (i > 0 ? ' border-l border-white/15' : '')
             }
+            onPointerDown={() => {
+              // iOS Safari pauses repaints while showing its Paste confirmation
+              // pill, so make our menu invisible (still tappable) before click.
+              if (item.isPaste && wrapperRef.current) {
+                wrapperRef.current.style.opacity = '0'
+              }
+            }}
+            onPointerCancel={() => {
+              if (item.isPaste && wrapperRef.current) {
+                wrapperRef.current.style.opacity = ''
+              }
+            }}
             onClick={(e) => {
               e.stopPropagation()
+              clearEditMenuInteracting()
+              if (item.isPaste) {
+                flushSync(() => useEditMenuStore.getState().hide())
+              }
               item.action()
             }}
           >

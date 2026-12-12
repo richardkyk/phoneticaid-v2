@@ -7,7 +7,11 @@ import { useCameraStore } from '@/lib/stores/camera-store'
 import { clamp, cn } from '@/lib/utils'
 import { gridToPosition } from '@/lib/layout'
 import { SelectionHandles } from './selection-handles'
-import { EditMenu, useEditMenuStore } from './edit-menu'
+import {
+  EditMenu,
+  clearEditMenuInteracting,
+  useEditMenuStore,
+} from './edit-menu'
 import { HiddenInput, handleEditorKeyDown } from './hidden-input'
 import {
   TOUCH_SLOP,
@@ -361,6 +365,7 @@ export const Editor: React.FC<EditorProps> = (props) => {
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     lastPointerTypeRef.current = e.pointerType
     suppressNextClickRef.current = false
+    clearEditMenuInteracting()
     const menuWasOpen = useEditMenuStore.getState().mode !== 'closed'
     useEditMenuStore.getState().hide()
     // while the settings drawer's open the pages can be panned and zoomed to

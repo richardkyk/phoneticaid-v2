@@ -23,7 +23,12 @@ import { useProjectsStore } from '@/lib/stores/projects-store'
 import { useReadingsStore } from '@/lib/stores/readings-store'
 import { useRevealStore } from '@/lib/stores/reveal-store'
 import { useTranslateStore } from '@/lib/stores/translate-store'
-import { useEditMenuStore } from '@/components/edit-menu'
+import {
+  clearEditMenuInteracting,
+  isEditMenuInteracting,
+  markEditMenuInteracting,
+  useEditMenuStore,
+} from '@/components/edit-menu'
 import {
   LONG_PRESS_MS,
   createTouchGestures,
@@ -650,5 +655,22 @@ describe('touch gestures and caret selection helpers', () => {
     expect(actions.followCaret).not.toHaveBeenCalled()
     expect(actions.followPointer).not.toHaveBeenCalled()
     expect(actions.placeCaret).not.toHaveBeenCalled()
+  })
+
+  it('tracks edit-menu interaction window so an iOS blur before click does not dismiss caret menu', () => {
+    clearEditMenuInteracting()
+    expect(isEditMenuInteracting()).toBe(false)
+
+    markEditMenuInteracting()
+    expect(isEditMenuInteracting()).toBe(true)
+
+    // Safety timer clears interaction if click never arrives.
+    vi.advanceTimersByTime(650)
+    expect(isEditMenuInteracting()).toBe(false)
+
+    // Explicit clear resets immediately on click.
+    markEditMenuInteracting()
+    clearEditMenuInteracting()
+    expect(isEditMenuInteracting()).toBe(false)
   })
 })

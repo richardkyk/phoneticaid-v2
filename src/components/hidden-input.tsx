@@ -8,7 +8,7 @@ import {
 } from '@/lib/stores/piece-table-store'
 import { keyToCaretMove } from '@/lib/geometry'
 import { useCameraStore } from '@/lib/stores/camera-store'
-import { useEditMenuStore } from './edit-menu'
+import { isEditMenuInteracting, useEditMenuStore } from './edit-menu'
 import React, { useEffect, useRef } from 'react'
 
 // Compact space padding around the caret so iOS's spacebar trackpad has room
@@ -227,7 +227,10 @@ export const HiddenInput = (props: HiddenInputProps) => {
   const handleBlur = () => {
     if (props.ref.current) resetPadding(props.ref.current)
     setFocused(false)
-    if (useEditMenuStore.getState().mode === 'caret') {
+    if (
+      !isEditMenuInteracting() &&
+      useEditMenuStore.getState().mode === 'caret'
+    ) {
       useEditMenuStore.getState().hide()
     }
     // iOS scrolls the page to keep a focused input above the keyboard, and
