@@ -366,13 +366,17 @@ export const HiddenInput = (props: HiddenInputProps) => {
       inputEl.style.left = '-9999px'
       moveIMEInputToCursor(props.ref)
     }
-    // the caret moves on screen as the pages are panned or zoomed
-    const unsubscribe = useCameraStore.subscribe(() =>
-      moveIMEInputToCursor(props.ref),
-    )
+    // the caret moves on screen as it moves in the document, as the layout
+    // changes, and as the pages are panned or zoomed
+    const follow = () => moveIMEInputToCursor(props.ref)
+    const unsubscribes = [
+      useCursorStore.subscribe(follow),
+      useDocumentStore.subscribe(follow),
+      useCameraStore.subscribe(follow),
+    ]
     // autoFocus may have focused the input before React attached the focus handler
     setFocused(document.activeElement === inputEl && document.hasFocus())
-    return unsubscribe
+    return () => unsubscribes.forEach((unsubscribe) => unsubscribe())
   }, [])
 
   // the caret moved natively, e.g. by sliding on iOS's spacebar
@@ -455,8 +459,10 @@ export const HiddenInput = (props: HiddenInputProps) => {
     }
 
     // Safari may report the change on the input, the document, or (during the
-    // trackpad gesture) not at all, so the caret is also checked every frame
-    // while the input is focused
+    // trackpad gesture) not at all, so on touch screens the caret is also
+    // checked every frame while the input is focused. A mouse and keyboard
+    // move it only in ways the events report, and the input follows the
+    // document's caret through the stores (see above).
     let frame = 0
     const poll = () => {
       // the finger's end never arrived (e.g. when the tap brought up iOS's
@@ -494,9 +500,11 @@ export const HiddenInput = (props: HiddenInputProps) => {
 
     document.addEventListener('selectionchange', syncCaret)
     inputEl.addEventListener('selectionchange', syncCaret)
-    inputEl.addEventListener('focus', startPolling)
-    inputEl.addEventListener('blur', stopPolling)
-    if (document.activeElement === inputEl) startPolling()
+    if (window.matchMedia?.('(pointer: coarse)').matches) {
+      inputEl.addEventListener('focus', startPolling)
+      inputEl.addEventListener('blur', stopPolling)
+      if (document.activeElement === inputEl) startPolling()
+    }
     return () => {
       stopPolling()
       unsubscribe()
