@@ -7,8 +7,8 @@ import { persist } from 'zustand/middleware'
 const ZOOM_LEVELS = [
   0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4,
 ]
-export const MIN_ZOOM = ZOOM_LEVELS[0]
-export const MAX_ZOOM = ZOOM_LEVELS[ZOOM_LEVELS.length - 1]
+const MIN_ZOOM = ZOOM_LEVELS[0]
+const MAX_ZOOM = ZOOM_LEVELS[ZOOM_LEVELS.length - 1]
 
 // px between pages in the world
 export const PAGE_GAP = 24
@@ -18,7 +18,7 @@ export const pageTop = (pageIndex: number, pageHeight: number) =>
 // px around the pages when fitting them to the viewport
 const FIT_PADDING = 24
 
-export interface Point {
+interface Point {
   x: number
   y: number
 }

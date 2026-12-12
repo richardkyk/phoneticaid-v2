@@ -33,7 +33,7 @@ export interface Project {
   lastUpdated: number
 }
 
-export interface MultiProjectState {
+interface MultiProjectState {
   projectCount: number
   projects: Project[]
   activeId: string

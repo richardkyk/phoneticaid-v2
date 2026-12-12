@@ -5,7 +5,7 @@ import { currentLayout, useCursorStore } from './cursor-store'
 import { useHistoryStore } from './history-store'
 import { useProjectsStore } from './projects-store'
 
-export interface PieceTableState {
+interface PieceTableState {
   extractSelection: () => string
   insertAtCursor: (text: string) => void
   deleteAtCursor: (length: number) => void

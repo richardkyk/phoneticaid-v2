@@ -33,11 +33,11 @@ const SyncSchema = z.object({
   client: z.string().max(64).optional(),
 })
 
-export type ProjectData = z.infer<typeof ProjectDataSchema>
+type ProjectData = z.infer<typeof ProjectDataSchema>
 export type SyncedProject = z.infer<typeof SyncedProjectSchema>
 export type SyncedSettings = z.infer<typeof SettingsSchema>
 
-export type SyncResult =
+type SyncResult =
   | {
       ok: true
       cursor: number

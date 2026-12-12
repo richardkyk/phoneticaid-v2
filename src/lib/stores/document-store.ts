@@ -6,7 +6,7 @@ import type { PinyinMode } from '@/lib/words'
 import type { Script } from '@/lib/script'
 import { useProjectsStore } from './projects-store'
 
-export interface DocumentActions {
+interface DocumentActions {
   pageWidth: () => number
   pageHeight: () => number
   setDocumentAttribute: <K extends keyof DocumentState>(

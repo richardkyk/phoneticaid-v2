@@ -8,7 +8,7 @@ const TranslateSchema = z.object({
   provider: z.enum(['auto', ...providerIds]),
 })
 
-export type TranslateResult =
+type TranslateResult =
   | { ok: true; provider: ProviderId; translation: string }
   | { ok: false; errors: Array<string> }
 
@@ -65,7 +65,7 @@ const ChooseReadingsSchema = z.object({
   provider: z.enum(['auto', ...providerIds]),
 })
 
-export type ChooseReadingsResult =
+type ChooseReadingsResult =
   | { ok: true; provider: ProviderId; choices: Record<number, string> }
   | { ok: false; errors: Array<string> }
 

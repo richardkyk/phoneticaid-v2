@@ -28,7 +28,7 @@ const MAX_RECONNECT_DELAY = 30_000
 let clientId: string | undefined
 const getClientId = () => (clientId ??= newId())
 
-export type SyncStatus = 'idle' | 'syncing' | 'error'
+type SyncStatus = 'idle' | 'syncing' | 'error'
 
 interface SyncState {
   // the account this device last synced with

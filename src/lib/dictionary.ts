@@ -4,7 +4,7 @@ import { create } from 'zustand'
 // into public/dict/meanings by scripts/build-cedict.mjs, split by the first
 // character so a card only fetches a small part of it.
 
-export interface Reading {
+interface Reading {
   // one syllable per character, e.g. dōng xi
   pinyin: string
   meanings: Array<string>

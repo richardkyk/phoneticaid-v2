@@ -17,7 +17,7 @@ export interface ReadingOption {
 // character -> its readings
 export type ReadingTable = Map<string, Array<ReadingOption>>
 
-export interface ReadingQuestion {
+interface ReadingQuestion {
   // numbered from 1 in each request
   n: number
   char: string
@@ -41,7 +41,7 @@ export function parseReadingTable(text: string): ReadingTable {
 
 // Offsets of the characters in a paragraph that stand on their own and have
 // more than one reading
-export function ambiguousCharacters(
+function ambiguousCharacters(
   paragraph: string,
   lexicon: Lexicon,
   table: ReadingTable,
@@ -88,7 +88,7 @@ export function parseChoices(
   return choices
 }
 
-export interface ReadingRequest {
+interface ReadingRequest {
   // the paragraphs asked about, one per line, each asked about character
   // numbered (得[1])
   text: string

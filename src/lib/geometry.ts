@@ -63,7 +63,7 @@ export const pageSize = (doc: Pick<GeometrySettings, 'layout'>) =>
     : { width: 297, height: 210 }
 
 // distance from the start of one character to the next along a line
-export const charAdvance = (doc: GeometrySettings) =>
+const charAdvance = (doc: GeometrySettings) =>
   doc.fontSize + (isVertical(doc.writingMode) ? doc.gapY : doc.gapX)
 
 // room taken across the line by the pinyin, kept when it's turned off (e.g.
@@ -71,7 +71,7 @@ export const charAdvance = (doc: GeometrySettings) =>
 const pinyinBand = (doc: GeometrySettings) => doc.pinyinSize + doc.pinyinOffset
 
 // distance from the start of one line to the next
-export const linePitch = (doc: GeometrySettings) =>
+const linePitch = (doc: GeometrySettings) =>
   doc.fontSize +
   pinyinBand(doc) +
   (isVertical(doc.writingMode) ? doc.gapX : doc.gapY)

@@ -78,7 +78,7 @@ export const Page = memo(function Page(props: PageProps) {
 interface MarginsProps {
   document: DocumentStore
 }
-export const Margins = (props: MarginsProps) => {
+const Margins = (props: MarginsProps) => {
   const marginX = props.document.marginX
   const marginY = props.document.marginY
 
