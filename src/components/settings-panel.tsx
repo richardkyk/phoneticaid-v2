@@ -1,4 +1,4 @@
-import { readingThemes, useUiStore } from '@/lib/stores/ui-store'
+import { useUiStore } from '@/lib/stores/ui-store'
 import type { PanelTab } from '@/lib/stores/ui-store'
 import { cn } from '@/lib/utils'
 import { AccountMenu } from './account-menu'
@@ -8,6 +8,7 @@ import {
   PrintButton,
   SpacingToolbar,
   TextToolbar,
+  ThemeMenu,
 } from './toolbar'
 import { TranslationHistory, TranslationSettings } from './translation-history'
 
@@ -15,53 +16,6 @@ const tabs: Array<{ value: PanelTab; label: string }> = [
   { value: 'settings', label: 'Settings' },
   { value: 'translations', label: 'Translations' },
 ]
-
-function ThemePicker() {
-  const theme = useUiStore((state) => state.theme)
-  const setTheme = useUiStore((state) => state.setTheme)
-
-  return (
-    <div className="flex flex-col gap-1.5">
-      <div className="px-2 pt-0.5 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-        Appearance
-      </div>
-      <div className="rounded-xl border bg-card/95 p-2.5 shadow-2xs">
-        <div
-          role="radiogroup"
-          aria-label="Reading theme"
-          data-vaul-no-drag
-          className="grid h-8 grid-cols-3 divide-x divide-border overflow-hidden rounded-lg border bg-background shadow-2xs"
-        >
-          {readingThemes.map((option) => {
-            const active = theme === option.value
-            return (
-              <button
-                key={option.value}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                onClick={() => setTheme(option.value)}
-                className={cn(
-                  'flex h-full items-center justify-center gap-1.5 px-2 text-xs transition-colors',
-                  active
-                    ? 'bg-[var(--brand)]/12 font-semibold text-[var(--brand)]'
-                    : 'font-medium text-muted-foreground hover:bg-accent/50 hover:text-foreground',
-                )}
-              >
-                <span
-                  className="size-2.5 shrink-0 rounded-full ring-1 ring-foreground/20"
-                  style={{ backgroundColor: option.swatch }}
-                  aria-hidden="true"
-                />
-                <span>{option.label}</span>
-              </button>
-            )
-          })}
-        </div>
-      </div>
-    </div>
-  )
-}
 
 interface SettingsPanelProps {
   className?: string
@@ -114,6 +68,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
         </div>
         {props.inDrawer && (
           <div className="flex shrink-0 items-center gap-0.5">
+            <ThemeMenu />
             <PrintButton />
             <AccountMenu icon />
           </div>
@@ -133,7 +88,6 @@ export function SettingsPanel(props: SettingsPanelProps) {
               : undefined
           }
         >
-          <ThemePicker />
           <TextToolbar />
           <PinyinToolbar />
           <LayoutToolbar />

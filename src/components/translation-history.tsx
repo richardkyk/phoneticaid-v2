@@ -164,7 +164,6 @@ function ProviderSelect() {
         <Button
           variant="outline"
           size="sm"
-          data-vaul-no-drag
           className="h-8 w-28 justify-between rounded-lg bg-background px-2.5 text-xs font-medium shadow-2xs"
         >
           <span className="truncate">

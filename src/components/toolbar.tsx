@@ -6,6 +6,7 @@ import {
   InfoIcon,
   LayoutIcon,
   Loader,
+  PaletteIcon,
   PanelLeftDashedIcon,
   PrinterIcon,
   SparklesIcon,
@@ -27,12 +28,14 @@ import { CollapsibleToolbar, SettingRow } from './collapsible-toolbar'
 import { ScrubField } from './scrub-field'
 import { activeAnalysis, useProjectsStore } from '@/lib/stores/projects-store'
 import { Switch } from './ui/switch'
-import { useUiStore } from '@/lib/stores/ui-store'
+import { readingThemes, useUiStore } from '@/lib/stores/ui-store'
+import type { ReadingTheme } from '@/lib/stores/ui-store'
 import { useReadingsStore } from '@/lib/stores/readings-store'
 import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip'
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
@@ -60,7 +63,6 @@ export function ControlLabel({ label, hint, htmlFor }: ControlLabelProps) {
           <TooltipTrigger asChild>
             <button
               type="button"
-              data-vaul-no-drag
               onClick={() => setOpen((prev) => !prev)}
               className="shrink-0 rounded-full p-0.5 text-muted-foreground/80 transition-colors hover:text-foreground"
               aria-label={hint}
@@ -90,7 +92,6 @@ export function SwitchControl(props: SwitchControlProps) {
       <ControlLabel label={props.label} htmlFor={props.id} hint={props.hint} />
       <Switch
         id={props.id}
-        data-vaul-no-drag
         checked={props.checked}
         onCheckedChange={props.onChange}
       />
@@ -118,7 +119,6 @@ function SegmentedControl<T extends string>({
       <div
         role="radiogroup"
         aria-label={label}
-        data-vaul-no-drag
         className="inline-flex h-8 shrink-0 items-stretch divide-x divide-border overflow-hidden rounded-lg border bg-background shadow-2xs"
       >
         {options.map((option) => {
@@ -171,7 +171,6 @@ function SelectControl<T extends string>({
           <Button
             variant="outline"
             size="sm"
-            data-vaul-no-drag
             className="h-8 w-28 justify-between rounded-lg bg-background px-2.5 text-xs font-medium shadow-2xs"
           >
             <span className="truncate">
@@ -289,6 +288,50 @@ export function PrintButton(props: PrintButtonProps) {
     >
       <PrinterIcon className="size-4" />
     </Button>
+  )
+}
+
+export function ThemeMenu() {
+  const theme = useUiStore((state) => state.theme)
+  const setTheme = useUiStore((state) => state.setTheme)
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          title="Appearance"
+          aria-label="Appearance"
+        >
+          <PaletteIcon className="size-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-40">
+        <DropdownMenuLabel className="text-xs text-muted-foreground">
+          Appearance
+        </DropdownMenuLabel>
+        <DropdownMenuRadioGroup
+          value={theme}
+          onValueChange={(value) => setTheme(value as ReadingTheme)}
+        >
+          {readingThemes.map((option) => (
+            <DropdownMenuRadioItem
+              key={option.value}
+              value={option.value}
+              className="gap-2 text-xs"
+            >
+              <span
+                className="size-2.5 shrink-0 rounded-full ring-1 ring-foreground/20"
+                style={{ backgroundColor: option.swatch }}
+                aria-hidden="true"
+              />
+              <span>{option.label}</span>
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
@@ -588,7 +631,6 @@ export function PinyinToolbar() {
           <Button
             variant="outline"
             size="sm"
-            data-vaul-no-drag
             className="h-8 w-28 gap-1.5 rounded-lg border-[var(--brand)]/25 bg-[var(--brand)]/10 text-xs font-medium text-[var(--brand)] shadow-none hover:bg-[var(--brand)]/16 hover:text-[var(--brand)]"
             disabled={!!readingsProgress}
             onClick={() => useReadingsStore.getState().check()}

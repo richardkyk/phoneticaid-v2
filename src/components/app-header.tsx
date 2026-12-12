@@ -30,7 +30,7 @@ import { useUiStore } from '@/lib/stores/ui-store'
 import { cn } from '@/lib/utils'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { AccountMenu } from './account-menu'
-import { PrintButton } from './toolbar'
+import { PrintButton, ThemeMenu } from './toolbar'
 
 export function AppHeader() {
   const narrow = useIsMobile()
@@ -125,6 +125,7 @@ function DesktopQuickActions() {
         orientation="vertical"
         className="mx-1 data-[orientation=vertical]:h-4"
       />
+      <ThemeMenu />
       <PrintButton />
       <AccountMenu icon />
       <Separator
