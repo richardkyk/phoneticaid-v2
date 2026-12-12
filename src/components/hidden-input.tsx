@@ -302,7 +302,7 @@ export const HiddenInput = (props: HiddenInputProps) => {
       autoFocus
       ref={props.ref}
       wrap="off"
-      className="pointer-events-none fixed resize-none overflow-hidden whitespace-pre bg-transparent p-0 text-base leading-[24px] text-transparent caret-transparent opacity-[0.01] outline-none selection:bg-transparent data-[composing]:whitespace-normal data-[composing]:leading-normal data-[composing]:bg-white data-[composing]:text-black data-[composing]:caret-auto data-[composing]:opacity-100 data-[composing]:shadow-[0_0_0_1px_rgba(0,0,0,0.1)]"
+      className="pointer-events-none fixed resize-none overflow-hidden whitespace-pre bg-transparent p-0 text-base leading-[24px] text-transparent caret-transparent opacity-[0.01] outline-none selection:bg-transparent data-[composing]:whitespace-normal data-[composing]:leading-normal data-[composing]:bg-card data-[composing]:text-foreground data-[composing]:caret-auto data-[composing]:opacity-100 data-[composing]:shadow-[0_0_0_1px_var(--border)]"
       rows={1}
       onKeyDown={(e) => handleEditorKeyDown(e)}
       onFocus={handleFocus}

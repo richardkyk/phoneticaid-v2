@@ -123,3 +123,44 @@ describe('ui-store mobileChromeHidden', () => {
     }
   })
 })
+
+describe('ui-store theme', () => {
+  it('defaults to jade, switches across jade/paper/night, and persists in ui-settings', () => {
+    localStorage.clear()
+    try {
+      expect(useUiStore.getState().theme).toBe('jade')
+
+      useUiStore.getState().setTheme('paper')
+      expect(useUiStore.getState().theme).toBe('paper')
+      expect(
+        (
+          JSON.parse(localStorage.getItem('ui-settings') ?? '{}') as {
+            state?: Record<string, unknown>
+          }
+        ).state?.theme,
+      ).toBe('paper')
+
+      useUiStore.getState().setTheme('night')
+      expect(useUiStore.getState().theme).toBe('night')
+      expect(
+        (
+          JSON.parse(localStorage.getItem('ui-settings') ?? '{}') as {
+            state?: Record<string, unknown>
+          }
+        ).state?.theme,
+      ).toBe('night')
+
+      useUiStore.getState().setTheme('jade')
+      expect(useUiStore.getState().theme).toBe('jade')
+      expect(
+        (
+          JSON.parse(localStorage.getItem('ui-settings') ?? '{}') as {
+            state?: Record<string, unknown>
+          }
+        ).state?.theme,
+      ).toBe('jade')
+    } finally {
+      useUiStore.getState().setTheme('jade')
+    }
+  })
+})

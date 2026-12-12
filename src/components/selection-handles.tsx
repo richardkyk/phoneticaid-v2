@@ -247,7 +247,7 @@ function Handle(props: HandleProps) {
   return (
     <>
       <div
-        className="pointer-events-none absolute z-10 bg-[#007aff] print:hidden"
+        className="pointer-events-none absolute z-10 bg-[var(--brand)] print:hidden"
         style={
           vertical
             ? {
@@ -278,7 +278,7 @@ function Handle(props: HandleProps) {
         onPointerCancel={handlePointerUp}
       >
         <div
-          className="rounded-full bg-[#007aff] shadow"
+          className="rounded-full bg-[var(--brand)] shadow"
           style={{ width: KNOB, height: KNOB }}
         />
       </div>

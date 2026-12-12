@@ -30,7 +30,7 @@ export const Page = memo(function Page(props: PageProps) {
     <div data-page={props.pageIndex} className="flex justify-center w-full">
       <div
         data-grid
-        className="relative shrink-0 cursor-text bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.1),0_1px_3px_rgba(0,0,0,0.1)] select-none outline-none print:shadow-none page"
+        className="relative shrink-0 cursor-text rounded-[4px] bg-[var(--paper-bg)] border border-[var(--paper-border)] shadow-[var(--paper-shadow)] select-none outline-none print:rounded-none print:border-0 print:bg-white print:shadow-none page"
         style={{
           height: `${document.pageHeight() * document.mmY}px`,
           width: `${document.pageWidth() * document.mmX}px`,
@@ -86,13 +86,13 @@ const Margins = (props: MarginsProps) => {
     <Fragment>
       {/* Margins */}
       <div
-        className="border-x border-dashed absolute inset-y-0 print:hidden"
+        className="border-x border-[var(--margin-guide)] border-dashed absolute inset-y-0 print:hidden"
         style={{
           insetInline: `${marginX * props.document.mmX}px`,
         }}
       ></div>
       <div
-        className="border-y border-dashed absolute inset-x-0 print:hidden"
+        className="border-y border-[var(--margin-guide)] border-dashed absolute inset-x-0 print:hidden"
         style={{
           insetBlock: `${marginY * props.document.mmY}px`,
         }}

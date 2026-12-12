@@ -38,7 +38,7 @@ export const Pinyin = (props: PinyinProps) => {
       // clicked to pick the character's reading (see editor.tsx)
       data-pinyin=""
       className={cn(
-        'absolute justify-center flex items-center font-sans whitespace-nowrap cursor-pointer hover:text-sky-700',
+        'absolute justify-center flex items-center font-sans whitespace-nowrap cursor-pointer text-[var(--pinyin-ink)] hover:text-[var(--brand)] print:text-black',
         props.className,
       )}
       style={{
@@ -106,7 +106,7 @@ export const Grid = (props: GridProps) => {
                   document.debug && cell.pieceIndex % 2 === 1 ? '' : undefined
                 }
                 className={cn(
-                  'absolute data-[highlight]:bg-yellow-100 overflow-hidden print:[[data-debug][data-last]]:hidden data-[last]:opacity-0 data-[odd]:bg-blue-100 data-[even]:bg-red-100 [[data-debug][data-last]]:opacity-100 flex items-center justify-center print:shadow-none shadow-[0_0_0_1px_rgba(0,0,0,0.05)] text-gray-600 cursor-text',
+                  'absolute data-[highlight]:bg-yellow-100 overflow-hidden print:[[data-debug][data-last]]:hidden data-[last]:opacity-0 data-[odd]:bg-blue-100 data-[even]:bg-red-100 [[data-debug][data-last]]:opacity-100 flex items-center justify-center print:shadow-none shadow-[0_0_0_1px_var(--cell-outline)] text-[var(--ink)] print:text-black cursor-text',
                   'data-[last]:bg-[repeating-linear-gradient(135deg,theme(colors.gray.200),theme(colors.gray.200)_5px,transparent_5px,transparent_10px)]',
                 )}
                 style={rectStyle(char, document)}
@@ -177,7 +177,7 @@ export const Cursor = (props: CursorProps) => {
         <div
           id="cursor"
           key={`${rect.x}-${rect.y}`}
-          className="pointer-events-none absolute bg-black opacity-100 animate-caret-blink scroll-mb-[100px] print:hidden scroll-mt-[100px]"
+          className="pointer-events-none absolute bg-[var(--brand)] opacity-100 animate-caret-blink scroll-mb-[100px] print:hidden scroll-mt-[100px]"
           style={rectStyle(rect, document)}
         ></div>
       )}
@@ -245,7 +245,7 @@ export const Highlight = (props: HighlightProps) => {
       {spans.map((span) => (
         <div
           key={`${span.row}-${span.startCol}-${span.endCol}`}
-          className="absolute bg-[#007aff]/20 pointer-events-none print:hidden"
+          className="absolute bg-[var(--selection-bg)] pointer-events-none print:hidden"
           style={rectStyle(
             spanRect(
               document,

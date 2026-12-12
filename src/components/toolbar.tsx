@@ -15,7 +15,6 @@ import {
   UndoIcon,
 } from 'lucide-react'
 import { useHistoryStore } from '@/lib/stores/history-store'
-import { ButtonGroup } from './ui/button-group'
 import { getLayout, paginate } from '@/lib/layout'
 import { clamp } from '@/lib/utils'
 import { getDisplayText, scripts } from '@/lib/script'
@@ -67,42 +66,45 @@ function NumberControl({
   decimalPoints = 0,
 }: NumberControlProps) {
   return (
-    <div className="flex items-center justify-between">
+    <div className="flex items-center justify-between gap-2">
       <ControlLabel label={label} />
-      <ButtonGroup>
+      <div className="inline-flex h-8 w-28 items-center overflow-hidden rounded-lg border bg-background shadow-2xs focus-within:ring-2 focus-within:ring-ring/40">
         <HoldButton
-          className="shadow-none"
-          variant="outline"
+          className="h-full w-7 shrink-0 rounded-none border-0 border-r bg-transparent shadow-none hover:bg-accent"
+          variant="ghost"
           size="icon-sm"
+          aria-label={`Decrease ${label}`}
           onClick={() => {
             const v = useDocumentStore.getState()[valueKey]
             setValue(clamp(v - step, min, max))
           }}
           disabled={value <= min}
         >
-          <MinusIcon />
+          <MinusIcon className="size-3.5" />
         </HoldButton>
 
         <input
           type="number"
+          aria-label={label}
           value={value.toFixed(decimalPoints)}
           onChange={(e) => setValue(clamp(Number(e.target.value), min, max))}
-          className="border text-center w-12 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+          className="h-full min-w-0 flex-1 bg-transparent text-center text-base tabular-nums outline-none md:text-xs [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
         />
 
         <HoldButton
-          className="shadow-none"
-          variant="outline"
+          className="h-full w-7 shrink-0 rounded-none border-0 border-l bg-transparent shadow-none hover:bg-accent"
+          variant="ghost"
           size="icon-sm"
+          aria-label={`Increase ${label}`}
           onClick={() => {
             const v = useDocumentStore.getState()[valueKey]
             setValue(clamp(v + step, min, max))
           }}
           disabled={value >= max}
         >
-          <PlusIcon />
+          <PlusIcon className="size-3.5" />
         </HoldButton>
-      </ButtonGroup>
+      </div>
     </div>
   )
 }
@@ -116,7 +118,7 @@ interface ControlLabelProps {
 export function ControlLabel({ label, hint, htmlFor }: ControlLabelProps) {
   return (
     <div className="flex items-center gap-1">
-      <Label htmlFor={htmlFor} className="text-xs text-gray-600">
+      <Label htmlFor={htmlFor} className="text-xs text-muted-foreground">
         {label}
       </Label>
       {hint && (

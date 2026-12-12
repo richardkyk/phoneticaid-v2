@@ -151,7 +151,10 @@ function MobileQuickActions() {
         title={pinyinTitle}
         aria-label={pinyinTitle}
         aria-pressed={pinyinActive}
-        className={cn('shadow-none', hskHiding && peeking && 'text-sky-700')}
+        className={cn(
+          'shadow-none',
+          hskHiding && peeking && 'text-[var(--brand)]',
+        )}
         onPointerDown={keepFocus}
         onMouseDown={keepFocus}
         onClick={togglePinyin}

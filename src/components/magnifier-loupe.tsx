@@ -138,7 +138,7 @@ function OpenMagnifierLoupe({ target }: OpenMagnifierLoupeProps) {
       data-magnifier=""
       aria-hidden
       className={cn(
-        'pointer-events-none absolute z-30 overflow-hidden bg-white shadow-[0_8px_28px_rgba(0,0,0,0.22)] ring-1 ring-black/15 select-none [-webkit-touch-callout:none] print:hidden',
+        'pointer-events-none absolute z-30 overflow-hidden bg-[var(--paper-bg)] shadow-[0_8px_28px_rgba(0,0,0,0.22)] ring-1 ring-[var(--border)] select-none [-webkit-touch-callout:none] print:hidden',
         vertical ? 'rounded-[28px]' : 'rounded-full',
       )}
       style={{
@@ -158,7 +158,7 @@ function OpenMagnifierLoupe({ target }: OpenMagnifierLoupeProps) {
         {pageIndices.map((pageIndex) => (
           <div
             key={`page-${pageIndex}`}
-            className="absolute bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.06)]"
+            className="absolute bg-[var(--paper-bg)] shadow-[0_0_0_1px_var(--paper-border)]"
             style={{
               left: 0,
               top: pageTop(pageIndex, pageHeightPx),
@@ -190,7 +190,9 @@ function OpenMagnifierLoupe({ target }: OpenMagnifierLoupeProps) {
                   <div
                     className={cn(
                       'absolute flex items-center justify-center font-sans whitespace-nowrap',
-                      isRevealed && 'text-sky-700',
+                      isRevealed
+                        ? 'text-[var(--brand)]'
+                        : 'text-[var(--pinyin-ink)]',
                     )}
                     style={{
                       ...worldRectStyle(
@@ -206,7 +208,7 @@ function OpenMagnifierLoupe({ target }: OpenMagnifierLoupeProps) {
                   </div>
                 )}
                 <div
-                  className="absolute flex items-center justify-center overflow-hidden shadow-[0_0_0_1px_rgba(0,0,0,0.06)] text-gray-600"
+                  className="absolute flex items-center justify-center overflow-hidden shadow-[0_0_0_1px_var(--cell-outline)] text-[var(--ink)]"
                   style={worldRectStyle(
                     charRect(document, row.lineInPage, cell.col),
                     pageY,
@@ -234,7 +236,7 @@ function OpenMagnifierLoupe({ target }: OpenMagnifierLoupeProps) {
           return (
             <div
               key={`hl-${span.row}-${span.startCol}-${span.endCol}`}
-              className="absolute bg-[#007aff]/20"
+              className="absolute bg-[var(--selection-bg)]"
               style={worldRectStyle(
                 spanRect(document, info.lineInPage, span.startCol, span.endCol),
                 pageY,
@@ -245,7 +247,7 @@ function OpenMagnifierLoupe({ target }: OpenMagnifierLoupeProps) {
         })}
         <div
           data-magnifier-caret=""
-          className="absolute rounded-full bg-[#007aff]"
+          className="absolute rounded-full bg-[var(--brand)]"
           style={{
             left: caretLeft,
             top: caretTop,

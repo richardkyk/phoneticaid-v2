@@ -106,7 +106,7 @@ export const Document = () => {
     <div className="relative h-full overflow-hidden">
       <Editor
         viewportRef={viewportRef}
-        className="bg-muted/60 bg-[radial-gradient(var(--color-border)_1px,transparent_1px)]"
+        className="bg-[var(--canvas-bg)] bg-[radial-gradient(var(--canvas-dot)_1px,transparent_1px)]"
       >
         <div
           ref={worldRef}

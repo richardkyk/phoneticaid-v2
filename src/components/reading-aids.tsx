@@ -6,7 +6,7 @@ import { useCursorStore } from '@/lib/stores/cursor-store'
 import { useRevealStore } from '@/lib/stores/reveal-store'
 import { useLexiconStore } from '@/lib/hsk'
 import type { HskLevels } from '@/lib/hsk'
-import { wordRect } from '@/lib/geometry'
+import { spanRect } from '@/lib/geometry'
 import { hiddenPinyin } from '@/lib/words'
 import type { PinyinMode, TextAnalysis } from '@/lib/words'
 import { Pinyin, rectStyle } from './grid'
@@ -124,9 +124,9 @@ export const WordGroups = (props: WordGroupsProps) => {
           .map(({ startCol, endCol }) => (
             <div
               key={`${i}-${startCol}`}
-              className="absolute rounded-sm bg-sky-100/70 pointer-events-none [print-color-adjust:exact]"
+              className="absolute rounded-sm bg-[var(--word-group-bg)] pointer-events-none [print-color-adjust:exact]"
               style={rectStyle(
-                wordRect(document, i, startCol, endCol),
+                spanRect(document, i, startCol, endCol),
                 document,
               )}
             />
@@ -183,7 +183,7 @@ export const RevealedPinyin = (props: RevealedPinyinProps) => {
               line={i}
               col={cell.col}
               index={cell.index}
-              className="text-sky-700"
+              className="text-[var(--brand)]"
             >
               {pinyin}
             </Pinyin>

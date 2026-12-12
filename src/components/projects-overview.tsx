@@ -55,7 +55,7 @@ export function ProjectsOverview() {
   const sorted = [...projects].sort((a, b) => b.lastUpdated - a.lastUpdated)
 
   return (
-    <div className="min-h-svh bg-muted/40">
+    <div className="min-h-svh bg-[var(--canvas-bg)]">
       <header className="flex h-14 items-center gap-2 border-b bg-background px-6">
         <img src="/favicon.ico" alt="" width={24} height={24} />
         <span className="font-medium">PhoneticAid</span>
@@ -70,7 +70,7 @@ export function ProjectsOverview() {
       <main className="mx-auto max-w-6xl p-6">
         <h1 className="mb-4 text-lg font-medium">Projects</h1>
         {sorted.length === 0 ? (
-          <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed bg-background p-12 text-sm text-muted-foreground">
+          <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed bg-card p-12 text-sm text-muted-foreground shadow-2xs">
             No projects yet
             <Button size="sm" onClick={newProject}>
               <PlusIcon />
@@ -94,7 +94,7 @@ function ProjectCard({ project }: { project: Project }) {
   const text = getText(project.pt, 0, 200)
 
   return (
-    <div className="group relative overflow-hidden rounded-lg border bg-background transition-shadow hover:shadow-md">
+    <div className="group relative overflow-hidden rounded-xl border bg-card shadow-xs transition-shadow hover:shadow-md">
       <Link
         to="/projects/$projectId"
         params={{ projectId: project.id }}
@@ -102,10 +102,10 @@ function ProjectCard({ project }: { project: Project }) {
         className="block"
       >
         {/* a thumbnail of the first page */}
-        <div className="flex items-center justify-center bg-muted/60 py-4">
+        <div className="flex items-center justify-center bg-[var(--canvas-bg)] py-4">
           {/* the same height for every page, so the cards line up */}
           <div
-            className="overflow-hidden bg-white p-2 font-chinese text-[8px] leading-relaxed text-gray-600 shadow-sm whitespace-pre-wrap break-all"
+            className="overflow-hidden rounded-[2px] border border-[var(--paper-border)] bg-[var(--paper-bg)] p-2 font-chinese text-[8px] leading-relaxed text-[var(--ink)] shadow-sm whitespace-pre-wrap break-all"
             style={{
               height: THUMBNAIL_HEIGHT,
               width: (THUMBNAIL_HEIGHT * page.width) / page.height,

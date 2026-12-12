@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import {
   HeadContent,
   Outlet,
@@ -5,8 +6,20 @@ import {
   createRootRoute,
 } from '@tanstack/react-router'
 import { SyncRunner } from '@/components/account-menu'
+import { useUiStore } from '@/lib/stores/ui-store'
+import type { ReadingTheme } from '@/lib/stores/ui-store'
 
 import appCss from '../styles.css?url'
+
+const THEME_COLORS: Record<ReadingTheme, string> = {
+  jade: '#fbfdfc',
+  paper: '#faf8f3',
+  night: '#161c1a',
+}
+
+// Applies the persisted reading theme before first paint so Paper and Night do
+// not flash Jade on page load or PWA launch.
+const THEME_INIT_SCRIPT = `(function(){try{var raw=localStorage.getItem('ui-settings');if(!raw)return;var t=JSON.parse(raw).state?.theme;if(t!=='jade'&&t!=='paper'&&t!=='night')return;var r=document.documentElement;r.dataset.theme=t;r.classList.toggle('dark',t==='night');var c={jade:'#fbfdfc',paper:'#faf8f3',night:'#161c1a'}[t];var m=document.querySelector('meta[name="theme-color"]');if(m&&c)m.content=c;}catch(e){}})();`
 
 export const Route = createRootRoute({
   head: () => ({
@@ -20,7 +33,7 @@ export const Route = createRootRoute({
       },
       {
         name: 'theme-color',
-        content: '#ffffff',
+        content: '#fbfdfc',
       },
       {
         name: 'apple-mobile-web-app-capable',
@@ -72,6 +85,19 @@ export const Route = createRootRoute({
 })
 
 function RootComponent() {
+  const theme = useUiStore((state) => state.theme)
+
+  useEffect(() => {
+    const root = document.documentElement
+    root.dataset.theme = theme
+    root.classList.toggle('dark', theme === 'night')
+    const meta = document.querySelector<HTMLMetaElement>(
+      'meta[name="theme-color"]',
+    )
+    const color = THEME_COLORS[theme] ?? THEME_COLORS.jade
+    if (meta) meta.content = color
+  }, [theme])
+
   return (
     <>
       <Outlet />
@@ -82,9 +108,10 @@ function RootComponent() {
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
         <HeadContent />
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body>
         {children}
