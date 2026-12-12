@@ -1,12 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
-import {
-  CircleUserRoundIcon,
-  CloudAlertIcon,
-  CloudCheckIcon,
-  LogOutIcon,
-  RefreshCwIcon,
-} from 'lucide-react'
+import { CircleUserRoundIcon, LogOutIcon, RefreshCwIcon } from 'lucide-react'
 import { authClient } from '@/lib/auth-client'
 import { useProjectsStore } from '@/lib/stores/projects-store'
 import { useSyncStore } from '@/lib/stores/sync-store'
@@ -155,7 +149,14 @@ export function AccountMenu(props: AccountMenuProps) {
   }
 
   const { user } = session
-  const StatusIcon = status === 'error' ? CloudAlertIcon : CloudCheckIcon
+  const syncStatusLabel =
+    status === 'syncing'
+      ? 'Syncing…'
+      : status === 'error'
+        ? "Couldn't sync"
+        : lastSynced
+          ? `Synced ${syncedAgo(lastSynced)}`
+          : 'Not synced yet'
 
   return (
     <DropdownMenu>
@@ -178,24 +179,6 @@ export function AccountMenu(props: AccountMenuProps) {
           <div className="truncate text-xs text-muted-foreground">
             {user.email}
           </div>
-          <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
-            <StatusIcon
-              className={
-                status === 'error'
-                  ? 'size-3 text-destructive'
-                  : 'size-3 text-[var(--brand)]'
-              }
-            />
-            <span>
-              {status === 'syncing'
-                ? 'Syncing…'
-                : status === 'error'
-                  ? "Couldn't sync"
-                  : lastSynced
-                    ? `Synced ${syncedAgo(lastSynced)}`
-                    : 'Not synced yet'}
-            </span>
-          </div>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem
@@ -204,8 +187,21 @@ export function AccountMenu(props: AccountMenuProps) {
             useSyncStore.getState().syncNow()
           }}
         >
-          <RefreshCwIcon />
-          Sync now
+          <RefreshCwIcon
+            className={status === 'syncing' ? 'animate-spin' : undefined}
+          />
+          <div className="flex min-w-0 flex-col">
+            <span>Sync now</span>
+            <span
+              className={
+                status === 'error'
+                  ? 'text-[11px] text-destructive'
+                  : 'text-[11px] text-muted-foreground'
+              }
+            >
+              {syncStatusLabel}
+            </span>
+          </div>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         {/* projects stay on this device after signing out */}
