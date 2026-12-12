@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { usePieceTableStore } from './piece-table-store'
+import { extractSelection } from './piece-table-store'
 import { useCursorStore } from './cursor-store'
 import { useProjectsStore } from './projects-store'
 import { getAvailableProviders, translate } from '../translate/functions'
@@ -91,7 +91,7 @@ export const useTranslateStore = create<TranslateState>()(
           if (!get().translate) return
 
           const range = useCursorStore.getState().getSelection()
-          const original = usePieceTableStore.getState().extractSelection()
+          const original = extractSelection()
           if (!range || original.trim().length === 0) return
           const start = range.start.index
           const end = range.end.index

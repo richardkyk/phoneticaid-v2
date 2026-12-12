@@ -12,7 +12,6 @@ interface DocumentActions {
   setDocumentAttribute: <K extends keyof DocumentState>(
     attrs: Pick<DocumentState, K>,
   ) => void
-  setColumns: (columns: number) => void
   getSettings: () => DocumentState
   toggleDebug: () => void
   // lines (rows, or columns in vertical modes) that fit on a page
@@ -92,16 +91,9 @@ export const useDocumentStore = create<DocumentStore>()((set, get) => ({
   },
   setDocumentAttribute: (attr) => {
     set(attr)
-    const settings = get().getSettings()
-
     useProjectsStore
       .getState()
-      .setActiveProjectAttribute({ doc: { ...settings, ...attr } })
-  },
-  setColumns: (columns: number) => {
-    // the cursor and selection are stored as document positions, so they
-    // stay valid when the layout changes
-    get().setDocumentAttribute({ columns })
+      .setActiveProjectAttribute({ doc: get().getSettings() })
   },
   toggleDebug: () => set((state) => ({ debug: !state.debug })),
   linesPerPage: () => linesPerPage(get()),

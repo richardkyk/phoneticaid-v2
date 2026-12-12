@@ -1,6 +1,7 @@
 import { useLayoutEffect } from 'react'
 import { useCameraStore } from '@/lib/stores/camera-store'
 import { useCursorStore } from '@/lib/stores/cursor-store'
+import { clamp } from '@/lib/utils'
 
 // ms the camera has to be still before the pages are redrawn sharp at the new zoom
 const SETTLE_DELAY = 150
@@ -17,9 +18,6 @@ const EDGE_SWIPE = 24
 // ms without wheel events that ends a scroll gesture (including the trackpad's
 // momentum after the fingers lift)
 const WHEEL_GESTURE_GAP = 150
-
-const clamp = (val: number, min: number, max: number) =>
-  Math.min(Math.max(val, min), max)
 
 // Safari sends pinches as gesture events rather than ctrl + wheel
 type GestureEvent = UIEvent & {

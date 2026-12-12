@@ -1,4 +1,5 @@
 import { PieceTable } from './piece-table'
+import { clamp } from './utils'
 
 // The grid has `columns` cells per row for content, plus one extra (hidden)
 // cell at col === columns which holds the newline character (if any).
@@ -185,10 +186,15 @@ export function normalisePosition(layout: Layout, pos: Position): Position {
   return gridToPosition(layout, row, col)
 }
 
-export function comparePositions(a: Position, b: Position) {
-  return a.index - b.index || a.virtual - b.virtual
+// The layout's rows, split into pages of `linesPerPage`
+export function paginate(layout: Layout, linesPerPage: number): Cell[][][] {
+  const pages: Cell[][][] = []
+  for (let i = 0; i < layout.rows.length; i += linesPerPage) {
+    pages.push(layout.rows.slice(i, i + linesPerPage))
+  }
+  return pages
 }
 
-function clamp(val: number, min: number, max: number) {
-  return Math.min(Math.max(val, min), max)
+export function comparePositions(a: Position, b: Position) {
+  return a.index - b.index || a.virtual - b.virtual
 }

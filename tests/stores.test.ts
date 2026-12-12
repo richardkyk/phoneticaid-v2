@@ -5,7 +5,7 @@ import { getText } from '@/lib/piece-table'
 import { parseLexicon, useLexiconStore } from '@/lib/hsk'
 import { useCursorStore } from '@/lib/stores/cursor-store'
 import { useHistoryStore } from '@/lib/stores/history-store'
-import { usePieceTableStore } from '@/lib/stores/piece-table-store'
+import { insertAtCursor } from '@/lib/stores/piece-table-store'
 import { useProjectsStore } from '@/lib/stores/projects-store'
 import type { Project } from '@/lib/stores/projects-store'
 import { pickReading, useReadingsStore } from '@/lib/stores/readings-store'
@@ -18,7 +18,7 @@ const projects = () => useProjectsStore.getState()
 const history = () => useHistoryStore.getState()
 const text = () => getText(projects().getActiveProject().pt)
 const type = (s: string) => {
-  for (const ch of s) usePieceTableStore.getState().insertAtCursor(ch)
+  for (const ch of s) insertAtCursor(ch)
 }
 
 const project = (id: string, content: string): Project => ({

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { clamp } from '../utils'
 
 // The canvas is a camera over a "world" where the pages are laid out once at
 // 100%. Panning and zooming only move the camera, so the pages never re-render
@@ -27,9 +28,6 @@ interface Size {
   height: number
 }
 export interface Rect extends Point, Size {}
-
-const clamp = (val: number, min: number, max: number) =>
-  Math.min(Math.max(val, min), max)
 
 interface CameraState {
   // a world point is drawn at world * zoom + (x, y), in px relative to the viewport

@@ -1,4 +1,4 @@
-import { getLayout } from '@/lib/layout'
+import { getLayout, paginate } from '@/lib/layout'
 import { useDocumentStore } from '@/lib/stores/document-store'
 import { Page } from './page'
 import { Editor } from './editor'
@@ -45,13 +45,10 @@ export const Document = () => {
   const linesPerPage = document.linesPerPage()
 
   // memoised so the pages' rows stay the same while the pages in view change
-  const pages = useMemo(() => {
-    const pages: (typeof layout.rows)[] = []
-    for (let i = 0; i < layout.rows.length; i += linesPerPage) {
-      pages.push(layout.rows.slice(i, i + linesPerPage))
-    }
-    return pages
-  }, [layout, linesPerPage])
+  const pages = useMemo(
+    () => paginate(layout, linesPerPage),
+    [layout, linesPerPage],
+  )
 
   const viewportRef = useRef<HTMLDivElement>(null)
   const worldRef = useRef<HTMLDivElement>(null)

@@ -1,11 +1,14 @@
 import { useCursorStore } from '@/lib/stores/cursor-store'
 import { useDocumentStore } from '@/lib/stores/document-store'
 import { useHistoryStore } from '@/lib/stores/history-store'
-import { usePieceTableStore } from '@/lib/stores/piece-table-store'
+import {
+  deleteAtCursor,
+  displayedSelection,
+  insertAtCursor,
+} from '@/lib/stores/piece-table-store'
 import { useTranslateStore } from '@/lib/stores/translate-store'
 import { keyToCaretMove } from '@/lib/geometry'
 import { useCameraStore } from '@/lib/stores/camera-store'
-import { toDisplayScript } from '@/lib/script'
 import { useProjectsStore } from '@/lib/stores/projects-store'
 import { getText } from '@/lib/piece-table'
 import { useEditMenuStore } from './edit-menu'
@@ -164,7 +167,6 @@ export const handleEditorKeyDown = (
   moveIMEInputToCursor(inputRef)
   useEditMenuStore.getState().hide()
   const cursor = useCursorStore.getState()
-  const pieceTable = usePieceTableStore.getState()
   const history = useHistoryStore.getState()
   // arrow keys move visually, so their meaning depends on the writing mode
   const move = keyToCaretMove(useDocumentStore.getState().writingMode, e.key)
@@ -181,11 +183,11 @@ export const handleEditorKeyDown = (
       break
     case 'Backspace':
       e.preventDefault()
-      pieceTable.deleteAtCursor(1)
+      deleteAtCursor(1)
       break
     case 'Enter':
       e.preventDefault()
-      pieceTable.insertAtCursor('\n')
+      insertAtCursor('\n')
       break
     case 'z':
     case 'Z':
@@ -532,7 +534,7 @@ export const HiddenInput = (props: HiddenInputProps) => {
     useEditMenuStore.getState().hide()
     if (ev.inputType === 'insertText' && ev.data) {
       e.preventDefault()
-      usePieceTableStore.getState().insertAtCursor(ev.data)
+      insertAtCursor(ev.data)
     }
     if (!ev.isComposing && !composingRef.current && props.ref.current) {
       resetPadding(props.ref.current)
@@ -541,29 +543,19 @@ export const HiddenInput = (props: HiddenInputProps) => {
 
   const handleCopy = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     e.preventDefault()
-    // copied as it's drawn
-    const text = toDisplayScript(
-      usePieceTableStore.getState().extractSelection(),
-      useDocumentStore.getState().script,
-    )
-    e.clipboardData.setData('text/plain', text)
+    e.clipboardData.setData('text/plain', displayedSelection())
   }
 
   const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     e.preventDefault()
     const text = e.clipboardData.getData('text/plain')
-    usePieceTableStore.getState().insertAtCursor(text)
+    insertAtCursor(text)
   }
 
   const handleCut = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     e.preventDefault()
-    // copied as it's drawn
-    const text = toDisplayScript(
-      usePieceTableStore.getState().extractSelection(),
-      useDocumentStore.getState().script,
-    )
-    e.clipboardData.setData('text/plain', text)
-    usePieceTableStore.getState().deleteAtCursor(0)
+    e.clipboardData.setData('text/plain', displayedSelection())
+    deleteAtCursor(0)
   }
 
   const handleCompositionStart = (
@@ -586,7 +578,7 @@ export const HiddenInput = (props: HiddenInputProps) => {
     composingRef.current = false
     const text = e.data
     if (text.length !== 0) {
-      usePieceTableStore.getState().insertAtCursor(text)
+      insertAtCursor(text)
     }
     const inputEl = props.ref.current
     if (inputEl) {

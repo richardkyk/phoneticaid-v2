@@ -1,10 +1,10 @@
 import { currentLayout, useCursorStore } from '@/lib/stores/cursor-store'
 import { useDocumentStore } from '@/lib/stores/document-store'
-import { usePieceTableStore } from '@/lib/stores/piece-table-store'
+import { insertAtCursor } from '@/lib/stores/piece-table-store'
 import { useTranslateStore } from '@/lib/stores/translate-store'
 import { hitTest } from '@/lib/geometry'
 import { useCameraStore } from '@/lib/stores/camera-store'
-import { cn } from '@/lib/utils'
+import { clamp, cn } from '@/lib/utils'
 import { gridToPosition } from '@/lib/layout'
 import { SelectionHandles } from './selection-handles'
 import { EditMenu, useEditMenuStore } from './edit-menu'
@@ -24,9 +24,6 @@ import {
 import { useReadingsStore } from '@/lib/stores/readings-store'
 import { useUiStore } from '@/lib/stores/ui-store'
 import React, { Fragment, useCallback, useEffect, useRef } from 'react'
-
-const clamp = (val: number, min: number, max: number) =>
-  Math.min(Math.max(val, min), max)
 
 // The caret position (absolute row and col) for a point on a page's grid
 const getRowColFromCoords = (
@@ -328,7 +325,7 @@ export const Editor: React.FC<EditorProps> = (props) => {
         // the browser doesn't reliably deliver the typed character to the
         // newly focused input, so insert it ourselves
         e.preventDefault()
-        usePieceTableStore.getState().insertAtCursor(e.key)
+        insertAtCursor(e.key)
         return
       }
       // shortcuts are handled here, pastes follow the focus to the input
@@ -345,9 +342,7 @@ export const Editor: React.FC<EditorProps> = (props) => {
       }
       e.preventDefault()
       focusInput()
-      usePieceTableStore
-        .getState()
-        .insertAtCursor(e.clipboardData?.getData('text/plain') ?? '')
+      insertAtCursor(e.clipboardData?.getData('text/plain') ?? '')
     }
     const handleWindowFocus = () => {
       if (document.activeElement === document.body) focusInput()

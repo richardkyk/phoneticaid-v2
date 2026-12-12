@@ -16,9 +16,8 @@ import {
 } from 'lucide-react'
 import { useHistoryStore } from '@/lib/stores/history-store'
 import { ButtonGroup } from './ui/button-group'
-import { getLayout } from '@/lib/layout'
-import { getAnalysis } from '@/lib/words'
-import { useLexiconStore } from '@/lib/hsk'
+import { getLayout, paginate } from '@/lib/layout'
+import { clamp } from '@/lib/utils'
 import { getDisplayText, scripts } from '@/lib/script'
 import { isVertical, writingModes } from '@/lib/geometry'
 import { Page } from './page'
@@ -30,7 +29,7 @@ import { flushSync } from 'react-dom'
 import { toast } from 'sonner'
 import { CollapsibleToolbar } from './collapsible-toolbar'
 import { AccountMenu } from './account-menu'
-import { useProjectsStore } from '@/lib/stores/projects-store'
+import { activeAnalysis, useProjectsStore } from '@/lib/stores/projects-store'
 import { Switch } from './ui/switch'
 import { useUiStore } from '@/lib/stores/ui-store'
 import { useReadingsStore } from '@/lib/stores/readings-store'
@@ -67,8 +66,6 @@ function NumberControl({
   step,
   decimalPoints = 0,
 }: NumberControlProps) {
-  const clamp = (n: number) => Math.max(min, Math.min(max, n))
-
   return (
     <div className="flex items-center justify-between">
       <ControlLabel label={label} />
@@ -79,7 +76,7 @@ function NumberControl({
           size="icon-sm"
           onClick={() => {
             const v = useDocumentStore.getState()[valueKey]
-            setValue(clamp(v - step))
+            setValue(clamp(v - step, min, max))
           }}
           disabled={value <= min}
         >
@@ -89,7 +86,7 @@ function NumberControl({
         <input
           type="number"
           value={value.toFixed(decimalPoints)}
-          onChange={(e) => setValue(clamp(Number(e.target.value)))}
+          onChange={(e) => setValue(clamp(Number(e.target.value), min, max))}
           className="border text-center w-12 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
         />
 
@@ -99,7 +96,7 @@ function NumberControl({
           size="icon-sm"
           onClick={() => {
             const v = useDocumentStore.getState()[valueKey]
-            setValue(clamp(v + step))
+            setValue(clamp(v + step, min, max))
           }}
           disabled={value >= max}
         >
@@ -252,22 +249,12 @@ function PrintButton(props: PrintButtonProps) {
     document.body.appendChild(container)
 
     const documentStore = useDocumentStore.getState()
-    const { pt, readings, pickedReadings } = useProjectsStore
-      .getState()
-      .getActiveProject()
+    const { pt } = useProjectsStore.getState().getActiveProject()
     const layout = getLayout(pt, documentStore.columns)
-    const analysis = getAnalysis(
-      pt,
-      useLexiconStore.getState().lexicon,
-      readings,
-      pickedReadings,
-    )
+    const analysis = activeAnalysis()
     const display = getDisplayText(pt, documentStore.script)
     const linesPerPage = documentStore.linesPerPage()
-    const pages: (typeof layout.rows)[] = []
-    for (let i = 0; i < layout.rows.length; i += linesPerPage) {
-      pages.push(layout.rows.slice(i, i + linesPerPage))
-    }
+    const pages = paginate(layout, linesPerPage)
 
     const root = createRoot(container)
     printRoot = root
@@ -375,7 +362,7 @@ export function TextToolbar() {
 }
 
 export function LayoutToolbar() {
-  const { columns, layout, writingMode, setColumns, setDocumentAttribute } =
+  const { columns, layout, writingMode, setDocumentAttribute } =
     useDocumentStore()
 
   return (
@@ -386,7 +373,7 @@ export function LayoutToolbar() {
           label={isVertical(writingMode) ? 'Rows' : 'Columns'}
           value={columns}
           valueKey="columns"
-          setValue={setColumns}
+          setValue={(v) => setDocumentAttribute({ columns: v })}
           min={1}
           max={50}
           step={1}

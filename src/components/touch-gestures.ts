@@ -1,10 +1,8 @@
 import { useCursorStore } from '@/lib/stores/cursor-store'
 import { useTranslateStore } from '@/lib/stores/translate-store'
-import { useProjectsStore } from '@/lib/stores/projects-store'
-import { useLexiconStore } from '@/lib/hsk'
+import { activeAnalysis, useProjectsStore } from '@/lib/stores/projects-store'
 import { getText } from '@/lib/piece-table'
 import { sentenceAt } from '@/lib/sentences'
-import { getAnalysis } from '@/lib/words'
 import { useEditMenuStore } from './edit-menu'
 import { useRevealStore } from '@/lib/stores/reveal-store'
 import { useReadingsStore } from '@/lib/stores/readings-store'
@@ -15,11 +13,7 @@ import { useCallback, useMemo, useRef } from 'react'
 // The word containing the character at `index` (absolute offsets, end is
 // exclusive), or just the character when it isn't in a word
 export const wordRange = (index: number): [number, number] => {
-  const { pt, readings, pickedReadings } = useProjectsStore
-    .getState()
-    .getActiveProject()
-  const lexicon = useLexiconStore.getState().lexicon
-  const { words, wordAt } = getAnalysis(pt, lexicon, readings, pickedReadings)
+  const { words, wordAt } = activeAnalysis()
   const word = words[wordAt[index]]
   return word ? [word.start, word.end] : [index, index + 1]
 }
@@ -31,11 +25,7 @@ export const pinyinAt = (target: EventTarget) => {
   if (!el) return -1
   const index = Number(el.dataset.index)
   if (!(index >= 0)) return -1
-  const { pt, readings, pickedReadings } = useProjectsStore
-    .getState()
-    .getActiveProject()
-  const lexicon = useLexiconStore.getState().lexicon
-  const { pinyin } = getAnalysis(pt, lexicon, readings, pickedReadings)
+  const { pinyin } = activeAnalysis()
   return pinyin[index] ? index : -1
 }
 

@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { Loader, XIcon } from 'lucide-react'
 import { useCameraStore } from '@/lib/stores/camera-store'
-import { useCursorStore } from '@/lib/stores/cursor-store'
+import { useCursorStore, useSelection } from '@/lib/stores/cursor-store'
 import { useRevealStore } from '@/lib/stores/reveal-store'
 import { useTranslateStore } from '@/lib/stores/translate-store'
 import type { Translation } from '@/lib/stores/translate-store'
@@ -37,9 +37,7 @@ export function TranslationPopover(props: TranslationPopoverProps) {
       : undefined,
   )
   // only shown while its text is still selected
-  useCursorStore((state) => state.selectionStart)
-  useCursorStore((state) => state.selectionEnd)
-  const selection = useCursorStore.getState().getSelection()
+  const selection = useSelection()
   // its word's dictionary card is shown there instead
   const lookedUp = useRevealStore((state) =>
     isLookedUp(state.lookUp, selection?.start.index, selection?.end.index),

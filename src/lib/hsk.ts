@@ -65,7 +65,8 @@ function addWords(lexicon: Lexicon, text: string, extra: boolean) {
   }
 }
 
-const isHan = (ch: string) => /[一-鿿]/.test(ch)
+// whether the text has a Chinese character
+export const hasHan = (s: string) => /[一-鿿]/.test(s)
 
 // Whether a word is at or below `maxLevel`. Words that aren't in the list are
 // known if all of their characters are.
@@ -76,7 +77,7 @@ export function isKnownWord(
 ): boolean {
   const level = levels.get(word)
   if (level !== undefined) return level <= maxLevel
-  const chars = Array.from(word).filter(isHan)
+  const chars = Array.from(word).filter(hasHan)
   // an unlisted character is unknown
   if (chars.length < 2) return false
   return chars.every((ch) => (levels.get(ch) ?? Infinity) <= maxLevel)

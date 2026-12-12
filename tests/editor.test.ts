@@ -5,11 +5,14 @@ import { positionToGrid } from '@/lib/layout'
 import { currentLayout, useCursorStore } from '@/lib/stores/cursor-store'
 import { useDocumentStore } from '@/lib/stores/document-store'
 import { useHistoryStore } from '@/lib/stores/history-store'
-import { usePieceTableStore } from '@/lib/stores/piece-table-store'
+import {
+  deleteAtCursor,
+  extractSelection,
+  insertAtCursor,
+} from '@/lib/stores/piece-table-store'
 import { useProjectsStore } from '@/lib/stores/projects-store'
 
 const cursor = () => useCursorStore.getState()
-const editor = () => usePieceTableStore.getState()
 const history = () => useHistoryStore.getState()
 
 function load(text: string, columns: number) {
@@ -25,7 +28,7 @@ function load(text: string, columns: number) {
         : [],
     },
   })
-  useDocumentStore.getState().setColumns(columns)
+  setColumns(columns)
   cursor().reset()
   history().reset()
 }
@@ -39,11 +42,11 @@ const select = (from: [number, number], to: [number, number]) => {
   click(...to)
 }
 const type = (s: string) => {
-  for (const ch of s) editor().insertAtCursor(ch)
+  for (const ch of s) insertAtCursor(ch)
 }
-const backspace = () => editor().deleteAtCursor(1)
+const backspace = () => deleteAtCursor(1)
 const setColumns = (columns: number) =>
-  useDocumentStore.getState().setColumns(columns)
+  useDocumentStore.getState().setDocumentAttribute({ columns })
 
 // '·' is padding, '⏎' marks a newline cell
 const draw = () => {
@@ -103,7 +106,7 @@ describe('typing', () => {
 
   it('normalises windows line endings when pasting', () => {
     load('', 5)
-    editor().insertAtCursor('a\r\nb')
+    insertAtCursor('a\r\nb')
     expect(text()).toBe('a\nb')
   })
 })
@@ -153,7 +156,7 @@ describe('selection', () => {
   it('extracts and deletes across a soft wrap', () => {
     load('abcdef', 3)
     select([0, 2], [1, 1])
-    expect(editor().extractSelection()).toBe('cd')
+    expect(extractSelection()).toBe('cd')
     backspace()
     expect(text()).toBe('abef')
     expect(caret()).toEqual({ row: 0, col: 2 })
@@ -163,13 +166,13 @@ describe('selection', () => {
   it('selections are order independent', () => {
     load('abcdef', 3)
     select([1, 1], [0, 2])
-    expect(editor().extractSelection()).toBe('cd')
+    expect(extractSelection()).toBe('cd')
   })
 
   it('typing over a selection starting in padding keeps the visual position', () => {
     load('ab\ncd', 6)
     select([0, 4], [1, 1])
-    expect(editor().extractSelection()).toBe('\nc')
+    expect(extractSelection()).toBe('\nc')
     type('X')
     expect(text()).toBe('ab  Xd')
     expect(caret()).toEqual({ row: 0, col: 5 })
@@ -178,7 +181,7 @@ describe('selection', () => {
   it('deleting a selection of only padding does nothing', () => {
     load('ab\ncd', 6)
     select([0, 3], [0, 5])
-    expect(editor().extractSelection()).toBe('')
+    expect(extractSelection()).toBe('')
     backspace()
     expect(text()).toBe('ab\ncd')
     expect(caret()).toEqual({ row: 0, col: 3 })
@@ -187,7 +190,7 @@ describe('selection', () => {
   it('select all and delete', () => {
     load('abc\ndef\nghi', 2)
     cursor().selectAll()
-    expect(editor().extractSelection()).toBe('abc\ndef\nghi')
+    expect(extractSelection()).toBe('abc\ndef\nghi')
     backspace()
     expect(text()).toBe('')
     expect(caret()).toEqual({ row: 0, col: 0 })
@@ -197,7 +200,7 @@ describe('selection', () => {
     load('abcdef', 6)
     select([0, 1], [0, 4])
     setColumns(2)
-    expect(editor().extractSelection()).toBe('bcd')
+    expect(extractSelection()).toBe('bcd')
     type('X')
     expect(text()).toBe('aXef')
   })
@@ -367,7 +370,7 @@ describe('random editing sessions', () => {
         const from: [number, number] = [int(rows), int(columns + 1)]
         const to: [number, number] = [int(rows), int(columns + 1)]
         select(from, to)
-        const selected = editor().extractSelection()
+        const selected = extractSelection()
         const a = currentLayout()
         const startIndex = Math.min(
           ...[from, to].map(([r, c]) =>

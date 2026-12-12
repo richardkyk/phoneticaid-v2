@@ -4,7 +4,9 @@ import { getText, PieceTable } from '../piece-table'
 import { useCursorStore } from './cursor-store'
 import { useHistoryStore } from './history-store'
 import { useTranslateStore } from './translate-store'
+import { getAnalysis } from '../words'
 import type { ChosenReadings } from '../words'
+import { useLexiconStore } from '../hsk'
 import type { SyncedProject } from '../sync/functions'
 import { newId } from '../utils'
 import {
@@ -269,3 +271,16 @@ export const useProjectsStore = create<MultiProjectState>()(
     },
   ),
 )
+
+// Words and pinyin of the active project, for reading outside React
+export const activeAnalysis = () => {
+  const { pt, readings, pickedReadings } = useProjectsStore
+    .getState()
+    .getActiveProject()
+  return getAnalysis(
+    pt,
+    useLexiconStore.getState().lexicon,
+    readings,
+    pickedReadings,
+  )
+}

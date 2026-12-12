@@ -14,6 +14,27 @@ interface Camera {
   viewport: { width: number; height: number }
 }
 
+// The caret at `pos` in world px, worked out from the layout so it doesn't
+// need the caret's page to be rendered
+export function caretWorldRect(
+  document: DocumentStore,
+  layout: Layout,
+  pos: Position,
+) {
+  const { row, col } = positionToGrid(layout, pos)
+  const linesPerPage = document.linesPerPage()
+  const pageIndex = Math.floor(row / linesPerPage)
+  const rect = caretRect(document, row - pageIndex * linesPerPage, col)
+  return {
+    x: rect.x * document.mmX,
+    y:
+      pageTop(pageIndex, document.pageHeight() * document.mmY) +
+      rect.y * document.mmY,
+    width: rect.width * document.mmX,
+    height: rect.height * document.mmY,
+  }
+}
+
 // The caret at `pos` in viewport px
 export function caretViewportRect(
   document: DocumentStore,
@@ -21,18 +42,12 @@ export function caretViewportRect(
   camera: Camera,
   pos: Position,
 ) {
-  const { row, col } = positionToGrid(layout, pos)
-  const linesPerPage = document.linesPerPage()
-  const pageIndex = Math.floor(row / linesPerPage)
-  const rect = caretRect(document, row - pageIndex * linesPerPage, col)
-  const worldTop =
-    pageTop(pageIndex, document.pageHeight() * document.mmY) +
-    rect.y * document.mmY
+  const rect = caretWorldRect(document, layout, pos)
   return {
-    left: rect.x * document.mmX * camera.zoom + camera.x,
-    top: worldTop * camera.zoom + camera.y,
-    width: rect.width * document.mmX * camera.zoom,
-    height: rect.height * document.mmY * camera.zoom,
+    left: rect.x * camera.zoom + camera.x,
+    top: rect.y * camera.zoom + camera.y,
+    width: rect.width * camera.zoom,
+    height: rect.height * camera.zoom,
   }
 }
 

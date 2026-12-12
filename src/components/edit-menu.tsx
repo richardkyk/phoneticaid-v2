@@ -1,9 +1,12 @@
 import { create } from 'zustand'
 import { toast } from 'sonner'
 import { useCameraStore } from '@/lib/stores/camera-store'
-import { useCursorStore } from '@/lib/stores/cursor-store'
+import { useCursorStore, useSelection } from '@/lib/stores/cursor-store'
 import { useDocumentStore } from '@/lib/stores/document-store'
-import { usePieceTableStore } from '@/lib/stores/piece-table-store'
+import {
+  deleteAtCursor,
+  displayedSelection,
+} from '@/lib/stores/piece-table-store'
 import { useProjectsStore } from '@/lib/stores/projects-store'
 import { useLexiconStore } from '@/lib/hsk'
 import { useRevealStore } from '@/lib/stores/reveal-store'
@@ -12,7 +15,6 @@ import { getAnalysis } from '@/lib/words'
 import { getLayout } from '@/lib/layout'
 import type { Position } from '@/lib/layout'
 import { caretViewportRect } from '@/lib/popover'
-import { toDisplayScript } from '@/lib/script'
 
 // px between the menu and the text, clear of a selection handle's knob
 const GAP = 20
@@ -36,9 +38,7 @@ export const useEditMenuStore = create<EditMenuState>((set) => ({
 export function EditMenu() {
   const open = useEditMenuStore((state) => state.open)
   const touchSelection = useCursorStore((state) => state.touchSelection)
-  useCursorStore((state) => state.selectionStart)
-  useCursorStore((state) => state.selectionEnd)
-  const selection = useCursorStore.getState().getSelection()
+  const selection = useSelection()
 
   if (!open || !touchSelection || !selection) return null
   return <OpenEditMenu selection={selection} />
@@ -131,13 +131,6 @@ function OpenEditMenu(props: {
   )
 }
 
-// the selection as it's drawn
-const selectedText = () =>
-  toDisplayScript(
-    usePieceTableStore.getState().extractSelection(),
-    useDocumentStore.getState().script,
-  )
-
 async function writeClipboard(text: string) {
   try {
     await navigator.clipboard.writeText(text)
@@ -159,7 +152,7 @@ async function writeClipboard(text: string) {
 }
 
 function copy() {
-  const text = selectedText()
+  const text = displayedSelection()
   useEditMenuStore.getState().hide()
   void writeClipboard(text).then((ok) => {
     if (!ok) toast.error("Couldn't copy")
@@ -169,7 +162,7 @@ function copy() {
 function cut() {
   const selection = useCursorStore.getState().getSelection()
   const pt = useProjectsStore.getState().getActiveProject().pt
-  const text = selectedText()
+  const text = displayedSelection()
   useEditMenuStore.getState().hide()
   void writeClipboard(text).then((ok) => {
     if (!ok) {
@@ -185,7 +178,7 @@ function cut() {
       useProjectsStore.getState().getActiveProject().pt === pt &&
       now.start.index === selection.start.index &&
       now.end.index === selection.end.index
-    if (unchanged) usePieceTableStore.getState().deleteAtCursor(0)
+    if (unchanged) deleteAtCursor(0)
   })
 }
 

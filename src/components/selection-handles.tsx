@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 import { useCameraStore } from '@/lib/stores/camera-store'
-import { useCursorStore } from '@/lib/stores/cursor-store'
+import { useCursorStore, useSelection } from '@/lib/stores/cursor-store'
 import { useDocumentStore } from '@/lib/stores/document-store'
 import { useProjectsStore } from '@/lib/stores/projects-store'
 import { useTranslateStore } from '@/lib/stores/translate-store'
@@ -22,9 +22,7 @@ interface SelectionHandlesProps {
 // The selection is translated again once a handle is let go.
 export function SelectionHandles(props: SelectionHandlesProps) {
   const touchSelection = useCursorStore((state) => state.touchSelection)
-  useCursorStore((state) => state.selectionStart)
-  useCursorStore((state) => state.selectionEnd)
-  const selection = useCursorStore.getState().getSelection()
+  const selection = useSelection()
   if (!touchSelection || !selection) return null
   return <Handles selection={selection} indexAtPoint={props.indexAtPoint} />
 }

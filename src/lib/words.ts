@@ -1,6 +1,6 @@
 import { getText } from './piece-table'
 import type { PieceTable } from './piece-table'
-import { isKnownWord } from './hsk'
+import { hasHan, isKnownWord } from './hsk'
 import type { HskLevels, Lexicon } from './hsk'
 
 // Splits the document into words and works out the pinyin for each character.
@@ -35,8 +35,6 @@ export type PinyinMode = 'all' | 'unknown' | 'none'
 // paragraph that's been checked with AI has an entry, even with nothing
 // chosen.
 export type ChosenReadings = Record<string, Record<number, string>>
-
-const hasHan = (s: string) => /[一-鿿]/.test(s)
 
 let segmenter: Intl.Segmenter | null = null
 const getSegmenter = () =>

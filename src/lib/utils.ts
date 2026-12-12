@@ -5,6 +5,9 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
+export const clamp = (val: number, min: number, max: number) =>
+  Math.min(Math.max(val, min), max)
+
 export function measureMM(): { mmX: number; mmY: number } {
   if (typeof window === 'undefined') return { mmX: 1, mmY: 1 }
   const div = document.createElement('div')
