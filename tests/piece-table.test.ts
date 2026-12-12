@@ -126,3 +126,58 @@ describe('random edits match a plain string', () => {
     }
   })
 })
+
+describe('typing on', () => {
+  // as the editor keeps an undo snapshot: the pieces copied, not each piece
+  const snapshot = (pt: PieceTable): PieceTable => ({
+    ...pt,
+    pieces: pt.pieces.slice(),
+  })
+
+  it('keeps one piece for text typed a character at a time', () => {
+    const pt: PieceTable = { original: '', add: '', pieces: [] }
+    let at = 0
+    for (const ch of 'hello world') insertText(pt, at++, ch)
+    expect(getText(pt)).toBe('hello world')
+    expect(pt.pieces).toHaveLength(1)
+  })
+
+  it('starts a new piece when typing elsewhere', () => {
+    const pt = makePT('abc')
+    insertText(pt, 3, 'd')
+    insertText(pt, 0, 'X')
+    insertText(pt, 1, 'Y')
+    insertText(pt, 6, 'e')
+    expect(getText(pt)).toBe('XYabcde')
+    // 'e' was typed after 'XY', so it can't extend 'd'
+    expect(pt.pieces.map((p) => getText({ ...pt, pieces: [p] }))).toEqual([
+      'XY',
+      'abc',
+      'd',
+      'e',
+    ])
+  })
+
+  it('leaves earlier snapshots as they were', () => {
+    let pt = makePT('中文')
+    const snapshots: Array<[PieceTable, string]> = []
+    for (const [i, ch] of [...'阅读测试'].entries()) {
+      snapshots.push([pt, getText(pt)])
+      pt = snapshot(pt)
+      insertText(pt, 2 + i, ch)
+    }
+    // then edits in the middle, which split the typed piece
+    snapshots.push([pt, getText(pt)])
+    pt = snapshot(pt)
+    insertText(pt, 3, 'X')
+    snapshots.push([pt, getText(pt)])
+    pt = snapshot(pt)
+    deleteRange(pt, 1, 5)
+
+    expect(getText(pt)).toBe('中测试')
+    for (const [snap, text] of snapshots) {
+      expect(getText(snap)).toBe(text)
+      expect(textLength(snap)).toBe(text.length)
+    }
+  })
+})

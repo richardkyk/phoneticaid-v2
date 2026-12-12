@@ -11,6 +11,13 @@ interface PieceTableState {
   deleteAtCursor: (length: number) => void
 }
 
+// The edits in piece-table.ts replace pieces rather than change them, so a
+// copy of the list is enough to keep the original as it was
+const copy = (pt: PieceTable): PieceTable => ({
+  ...pt,
+  pieces: pt.pieces.slice(),
+})
+
 // Commits the new piece table and cursor, recording the change in the history
 function commit(
   originalPt: PieceTable,
@@ -52,7 +59,7 @@ export const usePieceTableStore = create<PieceTableState>()(() => ({
 
     const cursor = useCursorStore.getState()
     const originalPt = useProjectsStore.getState().getActiveProject().pt
-    const pt = structuredClone(originalPt)
+    const pt = copy(originalPt)
     const before = cursor.getPosition()
 
     let at = normalisePosition(currentLayout(), before)
@@ -77,7 +84,7 @@ export const usePieceTableStore = create<PieceTableState>()(() => ({
   deleteAtCursor: (length: number) => {
     const cursor = useCursorStore.getState()
     const originalPt = useProjectsStore.getState().getActiveProject().pt
-    const pt = structuredClone(originalPt)
+    const pt = copy(originalPt)
     const before = cursor.getPosition()
 
     const selection = cursor.getSelection()

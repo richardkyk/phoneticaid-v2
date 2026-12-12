@@ -71,13 +71,28 @@ export function insertText(pt: PieceTable, index: number, text: string) {
   if (text.length === 0) return
   index = Math.max(0, Math.min(index, textLength(pt)))
 
-  const piece: Piece = {
-    buffer: 'add',
-    start: pt.add.length,
-    length: text.length,
+  const at = splitAt(pt, index)
+  const before = pt.pieces[at - 1]
+  // typing on from the last insertion extends its piece rather than adding
+  // one per keystroke. The piece is replaced, not changed, as undo snapshots
+  // share pieces
+  if (
+    before?.buffer === 'add' &&
+    before.start + before.length === pt.add.length
+  ) {
+    pt.pieces[at - 1] = {
+      buffer: 'add',
+      start: before.start,
+      length: before.length + text.length,
+    }
+  } else {
+    pt.pieces.splice(at, 0, {
+      buffer: 'add',
+      start: pt.add.length,
+      length: text.length,
+    })
   }
   pt.add += text
-  pt.pieces.splice(splitAt(pt, index), 0, piece)
 }
 
 // Mutates the piece table, deleting the text between the absolute offsets [start, end)
