@@ -29,6 +29,8 @@ import { useRevealStore } from '@/lib/stores/reveal-store'
 import { useUiStore } from '@/lib/stores/ui-store'
 import { cn } from '@/lib/utils'
 import { useIsMobile } from '@/hooks/use-mobile'
+import { AccountMenu } from './account-menu'
+import { PrintButton } from './toolbar'
 
 export function AppHeader() {
   const narrow = useIsMobile()
@@ -59,9 +61,8 @@ export function AppHeader() {
         />
         <ProjectSwitcher />
       </div>
-      {/* undo, redo, printing and the account are in the settings panel */}
       <div className="ml-auto flex shrink-0 items-center gap-1">
-        {narrow && <MobileQuickActions />}
+        {narrow ? <MobileQuickActions /> : <DesktopQuickActions />}
         <SettingsToggle />
       </div>
     </>
@@ -86,6 +87,51 @@ export function AppHeader() {
     <header className="relative z-20 flex h-12 shrink-0 items-center gap-2 border-b bg-background px-4">
       {content}
     </header>
+  )
+}
+
+function DesktopQuickActions() {
+  const pastLength = useHistoryStore((state) => state.past.length)
+  const futureLength = useHistoryStore((state) => state.future.length)
+  const keepFocus = (e: React.SyntheticEvent) => e.preventDefault()
+
+  return (
+    <>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        title="Undo"
+        aria-label="Undo"
+        disabled={pastLength === 0}
+        onPointerDown={keepFocus}
+        onMouseDown={keepFocus}
+        onClick={() => useHistoryStore.getState().undo()}
+      >
+        <UndoIcon />
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        title="Redo"
+        aria-label="Redo"
+        disabled={futureLength === 0}
+        onPointerDown={keepFocus}
+        onMouseDown={keepFocus}
+        onClick={() => useHistoryStore.getState().redo()}
+      >
+        <RedoIcon />
+      </Button>
+      <Separator
+        orientation="vertical"
+        className="mx-1 data-[orientation=vertical]:h-4"
+      />
+      <PrintButton />
+      <AccountMenu icon />
+      <Separator
+        orientation="vertical"
+        className="mx-1 data-[orientation=vertical]:h-4"
+      />
+    </>
   )
 }
 

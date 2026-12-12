@@ -44,13 +44,20 @@ export const HoldButton: React.FC<HoldButtonProps> = ({
 
   return (
     <Button
+      data-vaul-no-drag
       onPointerDown={handlePointerDown}
       onPointerUp={clear}
       onPointerLeave={clear}
       onPointerCancel={clear}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          onClick()
+        }
+      }}
       // a long press doesn't select text or open a menu
       onContextMenu={(e) => e.preventDefault()}
-      className={cn('select-none', className)}
+      className={cn('touch-none select-none', className)}
       {...props}
     >
       {children}

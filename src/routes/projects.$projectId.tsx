@@ -162,6 +162,7 @@ function Workspace() {
               <DrawerTitle className="sr-only">Settings</DrawerTitle>
               <SettingsPanel
                 className="min-h-0 w-full flex-1 border-l-0"
+                inDrawer
                 scrollable={drawerExpanded}
                 bottomInset="env(safe-area-inset-bottom)"
               />

@@ -1,33 +1,30 @@
-import { DocumentState, useDocumentStore } from '@/lib/stores/document-store'
+import { useState } from 'react'
+import { useDocumentStore } from '@/lib/stores/document-store'
 import { Button } from './ui/button'
 import {
-  ChevronDownIcon,
+  ChevronsUpDownIcon,
   InfoIcon,
-  Loader,
   LayoutIcon,
-  MinusIcon,
+  Loader,
   PanelLeftDashedIcon,
-  PlusIcon,
   PrinterIcon,
-  RedoIcon,
+  SparklesIcon,
   SpeechIcon,
   TypeIcon,
-  UndoIcon,
 } from 'lucide-react'
-import { useHistoryStore } from '@/lib/stores/history-store'
 import { getLayout, paginate } from '@/lib/layout'
-import { clamp } from '@/lib/utils'
-import { getDisplayText, scripts } from '@/lib/script'
+import { cn } from '@/lib/utils'
+import { getDisplayText } from '@/lib/script'
+import type { Script } from '@/lib/script'
 import { isVertical, writingModes } from '@/lib/geometry'
 import { Page } from './page'
 import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
 import { Label } from './ui/label'
-import { HoldButton } from './hold-button'
 import { flushSync } from 'react-dom'
 import { toast } from 'sonner'
-import { CollapsibleToolbar } from './collapsible-toolbar'
-import { AccountMenu } from './account-menu'
+import { CollapsibleToolbar, SettingRow } from './collapsible-toolbar'
+import { ScrubField } from './scrub-field'
 import { activeAnalysis, useProjectsStore } from '@/lib/stores/projects-store'
 import { Switch } from './ui/switch'
 import { useUiStore } from '@/lib/stores/ui-store'
@@ -42,97 +39,36 @@ import {
 } from './ui/dropdown-menu'
 import type { PinyinMode } from '@/lib/words'
 
-type NumberKeys<T> = {
-  [K in keyof T]: T[K] extends number ? K : never
-}[keyof T]
-interface NumberControlProps {
-  label: string
-  value: number
-  valueKey: NumberKeys<DocumentState>
-  setValue: (value: number) => void
-  min: number
-  max: number
-  step: number
-  decimalPoints?: number
-}
-function NumberControl({
-  label,
-  value,
-  valueKey,
-  setValue,
-  min,
-  max,
-  step,
-  decimalPoints = 0,
-}: NumberControlProps) {
-  return (
-    <div className="flex items-center justify-between gap-2">
-      <ControlLabel label={label} />
-      <div className="inline-flex h-8 w-28 items-center overflow-hidden rounded-lg border bg-background shadow-2xs focus-within:ring-2 focus-within:ring-ring/40">
-        <HoldButton
-          className="h-full w-7 shrink-0 rounded-none border-0 border-r bg-transparent shadow-none hover:bg-accent"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={`Decrease ${label}`}
-          onClick={() => {
-            const v = useDocumentStore.getState()[valueKey]
-            setValue(clamp(v - step, min, max))
-          }}
-          disabled={value <= min}
-        >
-          <MinusIcon className="size-3.5" />
-        </HoldButton>
-
-        <input
-          type="number"
-          aria-label={label}
-          value={value.toFixed(decimalPoints)}
-          onChange={(e) => setValue(clamp(Number(e.target.value), min, max))}
-          className="h-full min-w-0 flex-1 bg-transparent text-center text-base tabular-nums outline-none md:text-xs [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-        />
-
-        <HoldButton
-          className="h-full w-7 shrink-0 rounded-none border-0 border-l bg-transparent shadow-none hover:bg-accent"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={`Increase ${label}`}
-          onClick={() => {
-            const v = useDocumentStore.getState()[valueKey]
-            setValue(clamp(v + step, min, max))
-          }}
-          disabled={value >= max}
-        >
-          <PlusIcon className="size-3.5" />
-        </HoldButton>
-      </div>
-    </div>
-  )
-}
-
 interface ControlLabelProps {
   label: string
-  // explains the setting, shown when hovering the (i)
+  // explains the setting, shown on hover or tap on the (i)
   hint?: string
   htmlFor?: string
 }
 export function ControlLabel({ label, hint, htmlFor }: ControlLabelProps) {
+  const [open, setOpen] = useState(false)
   return (
-    <div className="flex items-center gap-1">
-      <Label htmlFor={htmlFor} className="text-xs text-muted-foreground">
+    <div className="flex min-w-0 items-center gap-1.5">
+      <Label
+        htmlFor={htmlFor}
+        className="truncate text-xs font-normal text-muted-foreground"
+      >
         {label}
       </Label>
       {hint && (
-        <Tooltip>
+        <Tooltip open={open} onOpenChange={setOpen}>
           <TooltipTrigger asChild>
             <button
               type="button"
-              className="text-muted-foreground hover:text-foreground"
+              data-vaul-no-drag
+              onClick={() => setOpen((prev) => !prev)}
+              className="shrink-0 rounded-full p-0.5 text-muted-foreground/80 transition-colors hover:text-foreground"
               aria-label={hint}
             >
               <InfoIcon className="size-3.5" />
             </button>
           </TooltipTrigger>
-          <TooltipContent side="left" className="max-w-56">
+          <TooltipContent side="top" className="max-w-56">
             {hint}
           </TooltipContent>
         </Tooltip>
@@ -150,14 +86,63 @@ interface SwitchControlProps {
 }
 export function SwitchControl(props: SwitchControlProps) {
   return (
-    // as tall as the rows with buttons
-    <div className="flex h-8 items-center justify-between">
+    <div className="flex min-h-7 items-center justify-between gap-2">
       <ControlLabel label={props.label} htmlFor={props.id} hint={props.hint} />
       <Switch
         id={props.id}
+        data-vaul-no-drag
         checked={props.checked}
         onCheckedChange={props.onChange}
       />
+    </div>
+  )
+}
+
+interface SegmentedControlProps<T extends string> {
+  label: string
+  value: T
+  options: ReadonlyArray<{ value: T; label: string; ariaLabel?: string }>
+  onChange: (value: T) => void
+  hint?: string
+}
+function SegmentedControl<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  hint,
+}: SegmentedControlProps<T>) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <ControlLabel label={label} hint={hint} />
+      <div
+        role="radiogroup"
+        aria-label={label}
+        data-vaul-no-drag
+        className="inline-flex shrink-0 items-center rounded-lg bg-muted p-0.5"
+      >
+        {options.map((option) => {
+          const active = option.value === value
+          return (
+            <button
+              key={option.value}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              aria-label={option.ariaLabel ?? option.label}
+              onClick={() => onChange(option.value)}
+              className={cn(
+                'rounded-md px-2 py-1 text-[11px] font-medium whitespace-nowrap transition-all',
+                active
+                  ? 'bg-card text-foreground shadow-xs ring-1 ring-border/70 dark:bg-accent'
+                  : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {option.label}
+            </button>
+          )
+        })}
+      </div>
     </div>
   )
 }
@@ -183,16 +168,16 @@ function SelectControl<T extends string>({
       <ControlLabel label={label} hint={hint} />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          {/* as wide as a number control */}
           <Button
             variant="outline"
             size="sm"
-            className="w-28 justify-between text-xs shadow-none"
+            data-vaul-no-drag
+            className="h-8 w-28 justify-between rounded-lg bg-background px-2.5 text-xs font-medium shadow-2xs"
           >
             <span className="truncate">
               {selected?.shortLabel ?? selected?.label}
             </span>
-            <ChevronDownIcon className="size-3" />
+            <ChevronsUpDownIcon className="size-3 shrink-0 text-muted-foreground" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
@@ -222,9 +207,9 @@ interface DisabledProps {
 }
 // Greys out controls that have no effect
 function Disabled({ disabled, children }: DisabledProps) {
-  if (!disabled) return children
+  if (!disabled) return <>{children}</>
   return (
-    <div inert className="space-y-3 opacity-50">
+    <div inert className="border-b border-border/60 opacity-45 last:border-b-0">
       {children}
     </div>
   )
@@ -239,7 +224,7 @@ interface PrintButtonProps {
 // Renders every page into a container that's only shown when printing (see
 // styles.css) and prints straight from the click, as iOS Safari ignores
 // print() once the tap has been handled
-function PrintButton(props: PrintButtonProps) {
+export function PrintButton(props: PrintButtonProps) {
   const handlePrint = () => {
     // left in place after printing, as iOS reports the print finished before
     // it has used the pages, so it's replaced on the next print instead
@@ -299,6 +284,7 @@ function PrintButton(props: PrintButtonProps) {
       onClick={handlePrint}
       size="icon-sm"
       title="Print"
+      aria-label="Print"
       className={props.className}
     >
       <PrinterIcon className="size-4" />
@@ -306,59 +292,48 @@ function PrintButton(props: PrintButtonProps) {
   )
 }
 
-// Undo, redo, printing and the account, at the top of the settings panel
-export function DocumentToolbar() {
-  const { past, future } = useHistoryStore()
-
-  return (
-    <div className="flex items-center gap-1 border-b p-2">
-      <Button
-        onClick={() => useHistoryStore.getState().undo()}
-        size="icon-sm"
-        variant="ghost"
-        title="Undo"
-        disabled={past.length === 0}
-      >
-        <UndoIcon />
-      </Button>
-      <Button
-        onClick={() => useHistoryStore.getState().redo()}
-        size="icon-sm"
-        variant="ghost"
-        title="Redo"
-        disabled={future.length === 0}
-      >
-        <RedoIcon />
-      </Button>
-      <PrintButton className="ml-auto" />
-      <AccountMenu icon />
-    </div>
-  )
-}
+const SCRIPT_SEGMENTS: ReadonlyArray<{
+  value: Script
+  label: string
+  ariaLabel: string
+}> = [
+  { value: 'original', label: 'Typed', ariaLabel: 'As typed' },
+  { value: 'simplified', label: '简', ariaLabel: 'Simplified' },
+  { value: 'traditional', label: '繁', ariaLabel: 'Traditional' },
+]
 
 export function TextToolbar() {
   const { fontSize, script, setDocumentAttribute } = useDocumentStore()
 
   return (
-    <CollapsibleToolbar name="Text" icon={<TypeIcon className="size-4" />}>
-      <div className="space-y-3 font-sans">
-        <NumberControl
-          label="Font Size"
-          value={fontSize}
-          valueKey="fontSize"
-          setValue={(v) => setDocumentAttribute({ fontSize: v })}
-          min={1}
-          max={100}
-          step={1}
-        />
-        <SelectControl
+    <CollapsibleToolbar name="Text" icon={<TypeIcon />}>
+      <SettingRow>
+        <div className="flex items-center justify-between gap-2">
+          <ControlLabel label="Font size" />
+          <ScrubField
+            label="Font size"
+            value={fontSize}
+            onChange={(v) => setDocumentAttribute({ fontSize: v })}
+            min={1}
+            max={100}
+            softMin={6}
+            softMax={28}
+            step={1}
+            pxPerStep={12}
+            unit="mm"
+            className="w-28"
+          />
+        </div>
+      </SettingRow>
+      <SettingRow>
+        <SegmentedControl
           label="Characters"
           hint="Shows the text in simplified or traditional characters. What you typed is kept, so you can switch back."
           value={script}
-          options={scripts}
+          options={SCRIPT_SEGMENTS}
           onChange={(v) => setDocumentAttribute({ script: v })}
         />
-      </div>
+      </SettingRow>
     </CollapsibleToolbar>
   )
 }
@@ -366,21 +341,29 @@ export function TextToolbar() {
 export function LayoutToolbar() {
   const { columns, layout, writingMode, setDocumentAttribute } =
     useDocumentStore()
+  const countLabel = isVertical(writingMode) ? 'Rows' : 'Columns'
 
   return (
-    <CollapsibleToolbar name="Layout" icon={<LayoutIcon className="size-4" />}>
-      <div className="space-y-3">
-        <NumberControl
-          // characters per line, which is a column in vertical modes
-          label={isVertical(writingMode) ? 'Rows' : 'Columns'}
-          value={columns}
-          valueKey="columns"
-          setValue={(v) => setDocumentAttribute({ columns: v })}
-          min={1}
-          max={50}
-          step={1}
-        />
-        <SelectControl
+    <CollapsibleToolbar name="Layout" icon={<LayoutIcon />}>
+      <SettingRow>
+        <div className="flex items-center justify-between gap-2">
+          <ControlLabel label={countLabel} />
+          <ScrubField
+            label={countLabel}
+            value={columns}
+            onChange={(v) => setDocumentAttribute({ columns: v })}
+            min={1}
+            max={50}
+            softMin={6}
+            softMax={36}
+            step={1}
+            pxPerStep={12}
+            className="w-28"
+          />
+        </div>
+      </SettingRow>
+      <SettingRow>
+        <SegmentedControl
           label="Orientation"
           value={layout}
           options={[
@@ -389,13 +372,15 @@ export function LayoutToolbar() {
           ]}
           onChange={(v) => setDocumentAttribute({ layout: v })}
         />
+      </SettingRow>
+      <SettingRow>
         <SelectControl
           label="Direction"
           value={writingMode}
           options={writingModes}
           onChange={(v) => setDocumentAttribute({ writingMode: v })}
         />
-      </div>
+      </SettingRow>
     </CollapsibleToolbar>
   )
 }
@@ -405,50 +390,75 @@ export function SpacingToolbar() {
     useDocumentStore()
 
   return (
-    <CollapsibleToolbar
-      name="Spacing"
-      icon={<PanelLeftDashedIcon className="size-4" />}
-    >
-      <div className="space-y-3">
-        <NumberControl
-          label="Margin X"
-          value={marginX}
-          valueKey="marginX"
-          setValue={(v) => setDocumentAttribute({ marginX: v })}
-          min={0}
-          max={80}
-          step={5}
-        />
-        <NumberControl
-          label="Margin Y"
-          value={marginY}
-          valueKey="marginY"
-          setValue={(v) => setDocumentAttribute({ marginY: v })}
-          min={0}
-          max={80}
-          step={5}
-        />
-        <NumberControl
-          label="Gap X"
-          value={gapX}
-          valueKey="gapX"
-          setValue={(v) => setDocumentAttribute({ gapX: v })}
-          min={0}
-          max={30}
-          step={0.1}
-          decimalPoints={1}
-        />
-        <NumberControl
-          label="Gap Y"
-          value={gapY}
-          valueKey="gapY"
-          setValue={(v) => setDocumentAttribute({ gapY: v })}
-          min={0}
-          max={30}
-          step={0.1}
-          decimalPoints={1}
-        />
-      </div>
+    <CollapsibleToolbar name="Spacing" icon={<PanelLeftDashedIcon />}>
+      <SettingRow>
+        <div className="space-y-1.5">
+          <ControlLabel label="Margins" />
+          <div className="grid grid-cols-2 gap-2">
+            <ScrubField
+              label="Margin X"
+              prefix="X"
+              value={marginX}
+              onChange={(v) => setDocumentAttribute({ marginX: v })}
+              min={0}
+              max={80}
+              softMin={0}
+              softMax={40}
+              step={5}
+              pxPerStep={16}
+              unit="mm"
+            />
+            <ScrubField
+              label="Margin Y"
+              prefix="Y"
+              value={marginY}
+              onChange={(v) => setDocumentAttribute({ marginY: v })}
+              min={0}
+              max={80}
+              softMin={0}
+              softMax={40}
+              step={5}
+              pxPerStep={16}
+              unit="mm"
+            />
+          </div>
+        </div>
+      </SettingRow>
+      <SettingRow>
+        <div className="space-y-1.5">
+          <ControlLabel label="Gaps" />
+          <div className="grid grid-cols-2 gap-2">
+            <ScrubField
+              label="Gap X"
+              prefix="X"
+              value={gapX}
+              onChange={(v) => setDocumentAttribute({ gapX: v })}
+              min={0}
+              max={30}
+              softMin={0}
+              softMax={6}
+              step={0.1}
+              pxPerStep={10}
+              decimalPoints={1}
+              unit="mm"
+            />
+            <ScrubField
+              label="Gap Y"
+              prefix="Y"
+              value={gapY}
+              onChange={(v) => setDocumentAttribute({ gapY: v })}
+              min={0}
+              max={30}
+              softMin={0}
+              softMax={8}
+              step={0.1}
+              pxPerStep={10}
+              decimalPoints={1}
+              unit="mm"
+            />
+          </div>
+        </div>
+      </SettingRow>
     </CollapsibleToolbar>
   )
 }
@@ -522,37 +532,49 @@ export function PinyinToolbar() {
   }
 
   return (
-    <CollapsibleToolbar name="Pinyin" icon={<SpeechIcon className="size-4" />}>
-      <div className="space-y-3">
-        <SelectControl
+    <CollapsibleToolbar name="Pinyin" icon={<SpeechIcon />}>
+      <SettingRow>
+        <SegmentedControl
           label="Position"
           hint="Off hides the pinyin but keeps its room on each line, e.g. for writing it in by hand."
           value={position}
           options={[...positions, { value: 'off', label: 'Off' }]}
           onChange={setPosition}
         />
-        <NumberControl
-          label="Size"
-          value={pinyinSize}
-          valueKey="pinyinSize"
-          setValue={(v) => setDocumentAttribute({ pinyinSize: v })}
-          min={0}
-          max={20}
-          step={0.1}
-          decimalPoints={1}
-        />
-        <NumberControl
-          label="Offset"
-          value={pinyinOffset}
-          valueKey="pinyinOffset"
-          setValue={(v) => setDocumentAttribute({ pinyinOffset: v })}
-          min={0}
-          max={20}
-          step={0.1}
-          decimalPoints={1}
-        />
-        {/* pinyin that isn't shown can't be hidden or grouped */}
-        <Disabled disabled={!showPinyin}>
+      </SettingRow>
+      <SettingRow>
+        <div className="grid grid-cols-2 gap-2">
+          <ScrubField
+            label="Pinyin size"
+            prefix="Size"
+            value={pinyinSize}
+            onChange={(v) => setDocumentAttribute({ pinyinSize: v })}
+            min={0}
+            max={20}
+            softMin={1.5}
+            softMax={8}
+            step={0.1}
+            pxPerStep={10}
+            decimalPoints={1}
+          />
+          <ScrubField
+            label="Pinyin offset"
+            prefix="Off"
+            value={pinyinOffset}
+            onChange={(v) => setDocumentAttribute({ pinyinOffset: v })}
+            min={0}
+            max={20}
+            softMin={0}
+            softMax={6}
+            step={0.1}
+            pxPerStep={10}
+            decimalPoints={1}
+          />
+        </div>
+      </SettingRow>
+      {/* pinyin that isn't shown can't be hidden or grouped */}
+      <Disabled disabled={!showPinyin}>
+        <SettingRow>
           <SelectControl
             label="HSK level"
             hint="Pinyin is hidden for words at your HSK level and below. Hover or tap a word, or hold Alt, to see it."
@@ -562,6 +584,8 @@ export function PinyinToolbar() {
             )}
             onChange={setChoice}
           />
+        </SettingRow>
+        <SettingRow>
           <SwitchControl
             id="word-groups"
             label="Group words"
@@ -569,7 +593,9 @@ export function PinyinToolbar() {
             checked={wordGroups}
             onChange={(v) => setDocumentAttribute({ wordGroups: v })}
           />
-        </Disabled>
+        </SettingRow>
+      </Disabled>
+      <SettingRow>
         <div className="flex items-center justify-between gap-2">
           <ControlLabel
             label="AI readings"
@@ -578,7 +604,8 @@ export function PinyinToolbar() {
           <Button
             variant="outline"
             size="sm"
-            className="w-28 text-xs shadow-none"
+            data-vaul-no-drag
+            className="h-8 w-28 gap-1.5 rounded-lg border-[var(--brand)]/25 bg-[var(--brand)]/10 text-xs font-medium text-[var(--brand)] shadow-none hover:bg-[var(--brand)]/16 hover:text-[var(--brand)]"
             disabled={!!readingsProgress}
             onClick={() => useReadingsStore.getState().check()}
           >
@@ -589,10 +616,15 @@ export function PinyinToolbar() {
                   `${readingsProgress.done + 1}/${readingsProgress.total}`}
               </>
             ) : (
-              'Check'
+              <>
+                <SparklesIcon className="size-3" />
+                Check
+              </>
             )}
           </Button>
         </div>
+      </SettingRow>
+      <SettingRow>
         <SwitchControl
           id="dictionary"
           label="Dictionary"
@@ -600,7 +632,7 @@ export function PinyinToolbar() {
           checked={dictionary}
           onChange={() => toggleDictionary()}
         />
-      </div>
+      </SettingRow>
     </CollapsibleToolbar>
   )
 }

@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import {
-  ChevronDownIcon,
+  ChevronsUpDownIcon,
   LanguagesIcon,
   Loader,
   Trash2Icon,
@@ -15,7 +15,7 @@ import { providerLabel, providers } from '@/lib/translate/providers'
 import type { ProviderChoice } from '@/lib/translate/providers'
 import { cn } from '@/lib/utils'
 import { Button } from './ui/button'
-import { CollapsibleToolbar } from './collapsible-toolbar'
+import { CollapsibleToolbar, SettingRow } from './collapsible-toolbar'
 import { ControlLabel, SwitchControl } from './toolbar'
 import {
   DropdownMenu,
@@ -34,11 +34,8 @@ export function TranslationSettings() {
   const translate = useTranslateStore((state) => state.translate)
   const toggleTranslate = useTranslateStore((state) => state.toggleTranslate)
   return (
-    <CollapsibleToolbar
-      name="Translation"
-      icon={<LanguagesIcon className="size-4" />}
-    >
-      <div className="space-y-3">
+    <CollapsibleToolbar name="Translation" icon={<LanguagesIcon />}>
+      <SettingRow>
         <SwitchControl
           id="translate"
           label="Translate selections"
@@ -46,6 +43,8 @@ export function TranslationSettings() {
           checked={translate}
           onChange={() => toggleTranslate()}
         />
+      </SettingRow>
+      <SettingRow>
         <div className="flex items-center justify-between gap-2">
           <ControlLabel
             label="Provider"
@@ -53,7 +52,7 @@ export function TranslationSettings() {
           />
           <ProviderSelect />
         </div>
-      </div>
+      </SettingRow>
     </CollapsibleToolbar>
   )
 }
@@ -165,12 +164,13 @@ function ProviderSelect() {
         <Button
           variant="outline"
           size="sm"
-          className="w-28 justify-between text-xs shadow-none"
+          data-vaul-no-drag
+          className="h-8 w-28 justify-between rounded-lg bg-background px-2.5 text-xs font-medium shadow-2xs"
         >
           <span className="truncate">
             {provider === 'auto' ? 'Auto' : providerLabel(provider)}
           </span>
-          <ChevronDownIcon className="size-3" />
+          <ChevronsUpDownIcon className="size-3 shrink-0 text-muted-foreground" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-60">
