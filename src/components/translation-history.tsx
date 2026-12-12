@@ -59,10 +59,7 @@ export function TranslationSettings() {
 
 // The active project's translations, newest first, scrolling under their
 // heading. Clicking one selects its text again, if it's still there.
-export function TranslationHistory(props: {
-  scrollable?: boolean
-  bottomInset?: string
-}) {
+export function TranslationHistory(props: { bottomInset?: string }) {
   const projectId = useProjectsStore((state) => state.activeId)
   const pt = useProjectsStore((state) => state.getActiveProject().pt)
   const script = useDocumentStore((state) => state.script)
@@ -89,12 +86,7 @@ export function TranslationHistory(props: {
         </Button>
       </div>
       <div
-        className={cn(
-          'flex min-h-0 flex-1 flex-col',
-          (props.scrollable ?? true)
-            ? 'overflow-y-auto overscroll-contain'
-            : 'overflow-y-hidden',
-        )}
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
         style={
           props.bottomInset ? { paddingBottom: props.bottomInset } : undefined
         }

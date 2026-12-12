@@ -9,11 +9,6 @@ import { createFileRoute, redirect } from '@tanstack/react-router'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useEffect, useState } from 'react'
 
-// Drawer is 78dvh tall so the upper snap sits at translateY(0) (snap = 1),
-// where Vaul allows inner scrolling instead of dragging/closing the sheet.
-// At snap 0.64, Vaul offsets by 36dvh so 42dvh remains visible.
-const DRAWER_SNAPS: Array<number | string> = [0.64, 1]
-
 // A project's workspace
 export const Route = createFileRoute('/projects/$projectId')({
   component: Workspace,
@@ -32,7 +27,6 @@ function Workspace() {
   const narrow = useIsMobile()
   const settingsOpen = useUiStore((state) => state.settingsOpen)
   const drawerOpen = useUiStore((state) => state.settingsDrawerOpen)
-  const [snap, setSnap] = useState<number | string | null>(DRAWER_SNAPS[0])
   const [drawerEl, setDrawerEl] = useState<HTMLDivElement | null>(null)
   // the drawer's only on narrow screens, and taps on the pages only close it
   // while it's open
@@ -43,14 +37,9 @@ function Workspace() {
       ui.setMobileChromeHidden(false)
     }
   }, [narrow])
-  useEffect(() => {
-    if (!drawerOpen) setSnap(DRAWER_SNAPS[0])
-  }, [drawerOpen])
-  const drawerExpanded = snap === DRAWER_SNAPS[1]
   // Vaul disables its iOS scroll-lock when modal={false} / repositionInputs={false},
-  // so dragging inside the non-scrollable half-open drawer (or past scroll bounds)
-  // rubber-bands the entire Safari page. Block window touch scrolling on the drawer
-  // while leaving inner overflow-y-auto scrolling untouched.
+  // so dragging the drawer header or past scroll bounds rubber-bands the Safari page.
+  // Block window touch scrolling on the drawer while leaving inner scrolling untouched.
   useEffect(() => {
     if (!drawerEl) return
     let lastY = 0
@@ -135,35 +124,21 @@ function Workspace() {
             modal={false}
             // the page is already fixed, so its body needn't be on Safari
             noBodyStyles
-            // avoid Vaul shrinking an h-dvh snap drawer when a settings input focuses
             repositionInputs={false}
-            snapPoints={DRAWER_SNAPS}
-            activeSnapPoint={snap}
-            setActiveSnapPoint={setSnap}
             open={drawerOpen}
-            onOpenChange={(open) => {
-              if (!open) setSnap(DRAWER_SNAPS[0])
+            onOpenChange={(open) =>
               useUiStore.getState().setSettingsDrawerOpen(open)
-            }}
+            }
           >
             <DrawerContent
               ref={setDrawerEl}
-              className="h-[78dvh] bg-sidebar data-[vaul-drawer-direction=bottom]:mt-0 data-[vaul-drawer-direction=bottom]:max-h-none print:hidden"
-              onFocusCapture={(e) => {
-                if (
-                  e.target instanceof HTMLInputElement &&
-                  snap === DRAWER_SNAPS[0]
-                ) {
-                  setSnap(DRAWER_SNAPS[1])
-                }
-              }}
+              className="h-[66dvh] bg-sidebar data-[vaul-drawer-direction=bottom]:mt-0 data-[vaul-drawer-direction=bottom]:max-h-none print:hidden"
               aria-describedby={undefined}
             >
               <DrawerTitle className="sr-only">Settings</DrawerTitle>
               <SettingsPanel
                 className="min-h-0 w-full flex-1 border-l-0"
                 inDrawer
-                scrollable={drawerExpanded}
                 bottomInset="env(safe-area-inset-bottom)"
               />
             </DrawerContent>
