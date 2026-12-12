@@ -169,9 +169,9 @@ function SelectControl<T extends string>({
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
-            variant="outline"
+            variant="ghost"
             size="sm"
-            className="h-8 w-28 justify-between rounded-lg bg-background px-2.5 text-xs font-medium shadow-2xs"
+            className="h-8 w-28 justify-between rounded-lg border bg-background px-2.5 text-xs font-medium shadow-2xs hover:bg-accent/50 dark:hover:bg-accent/50"
           >
             <span className="truncate">
               {selected?.shortLabel ?? selected?.label}
@@ -629,9 +629,9 @@ export function PinyinToolbar() {
             hint="Asks AI which reading characters like 得 (de, děi) and 还 (hái, huán) have here, using the translation provider. Each paragraph is checked once, until it's edited."
           />
           <Button
-            variant="outline"
+            variant="ghost"
             size="sm"
-            className="h-8 w-28 gap-1.5 rounded-lg border-[var(--brand)]/25 bg-[var(--brand)]/10 text-xs font-medium text-[var(--brand)] shadow-none hover:bg-[var(--brand)]/16 hover:text-[var(--brand)]"
+            className="h-8 w-28 gap-1.5 rounded-lg border border-[var(--brand)]/25 bg-[var(--brand)]/10 text-xs font-medium text-[var(--brand)] shadow-none hover:bg-[var(--brand)]/16 hover:text-[var(--brand)] dark:hover:bg-[var(--brand)]/20"
             disabled={!!readingsProgress}
             onClick={() => useReadingsStore.getState().check()}
           >

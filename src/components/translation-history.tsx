@@ -162,9 +162,9 @@ function ProviderSelect() {
       <DropdownMenuTrigger asChild>
         {/* like the settings' dropdowns */}
         <Button
-          variant="outline"
+          variant="ghost"
           size="sm"
-          className="h-8 w-28 justify-between rounded-lg bg-background px-2.5 text-xs font-medium shadow-2xs"
+          className="h-8 w-28 justify-between rounded-lg border bg-background px-2.5 text-xs font-medium shadow-2xs hover:bg-accent/50 dark:hover:bg-accent/50"
         >
           <span className="truncate">
             {provider === 'auto' ? 'Auto' : providerLabel(provider)}

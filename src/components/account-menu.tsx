@@ -178,18 +178,26 @@ export function AccountMenu(props: AccountMenuProps) {
           <div className="truncate text-xs text-muted-foreground">
             {user.email}
           </div>
+          <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+            <StatusIcon
+              className={
+                status === 'error'
+                  ? 'size-3 text-destructive'
+                  : 'size-3 text-[var(--brand)]'
+              }
+            />
+            <span>
+              {status === 'syncing'
+                ? 'Syncing…'
+                : status === 'error'
+                  ? "Couldn't sync"
+                  : lastSynced
+                    ? `Synced ${syncedAgo(lastSynced)}`
+                    : 'Not synced yet'}
+            </span>
+          </div>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuLabel className="flex items-center gap-2 text-xs font-normal text-muted-foreground">
-          <StatusIcon className="size-4" />
-          {status === 'syncing'
-            ? 'Syncing…'
-            : status === 'error'
-              ? "Couldn't sync"
-              : lastSynced
-                ? `Synced ${syncedAgo(lastSynced)}`
-                : 'Not synced yet'}
-        </DropdownMenuLabel>
         <DropdownMenuItem
           onSelect={(e) => {
             e.preventDefault()
