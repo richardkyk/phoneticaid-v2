@@ -60,7 +60,7 @@ export function TranslationSettings() {
 
 // The active project's translations, newest first, scrolling under their
 // heading. Clicking one selects its text again, if it's still there.
-export function TranslationHistory() {
+export function TranslationHistory(props: { bottomInset?: string }) {
   const projectId = useProjectsStore((state) => state.activeId)
   const pt = useProjectsStore((state) => state.getActiveProject().pt)
   const script = useDocumentStore((state) => state.script)
@@ -86,7 +86,12 @@ export function TranslationHistory() {
           <Trash2Icon className="size-4" />
         </Button>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
+      <div
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
+        style={
+          props.bottomInset ? { paddingBottom: props.bottomInset } : undefined
+        }
+      >
         {translations.length === 0 && (
           <p className="p-4 text-xs text-muted-foreground">
             Select text to translate it. Translations show up here.

@@ -61,6 +61,7 @@ function ThemePicker() {
 
 interface SettingsPanelProps {
   className?: string
+  bottomInset?: string
 }
 // Settings and translations for the active project, shown to the right of
 // the canvas, or in a drawer from the bottom on narrow screens
@@ -104,7 +105,14 @@ export function SettingsPanel(props: SettingsPanelProps) {
       </div>
       <DocumentToolbar />
       {tab === 'settings' ? (
-        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain p-2.5">
+        <div
+          className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain p-2.5"
+          style={
+            props.bottomInset
+              ? { paddingBottom: `calc(0.625rem + ${props.bottomInset})` }
+              : undefined
+          }
+        >
           <ThemePicker />
           <TextToolbar />
           <PinyinToolbar />
@@ -117,7 +125,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
           <div className="shrink-0 p-2.5 pb-2">
             <TranslationSettings />
           </div>
-          <TranslationHistory />
+          <TranslationHistory bottomInset={props.bottomInset} />
         </div>
       )}
     </aside>

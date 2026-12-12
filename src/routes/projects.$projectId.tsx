@@ -88,10 +88,7 @@ function Workspace() {
             }}
           >
             <DrawerContent
-              className="h-dvh data-[vaul-drawer-direction=bottom]:mt-0 data-[vaul-drawer-direction=bottom]:max-h-none print:hidden"
-              style={{
-                paddingBottom: `calc(${drawerOffscreenPct}dvh + env(safe-area-inset-bottom))`,
-              }}
+              className="h-dvh bg-sidebar data-[vaul-drawer-direction=bottom]:mt-0 data-[vaul-drawer-direction=bottom]:max-h-none print:hidden"
               onFocusCapture={(e) => {
                 if (
                   e.target instanceof HTMLInputElement &&
@@ -103,7 +100,10 @@ function Workspace() {
               aria-describedby={undefined}
             >
               <DrawerTitle className="sr-only">Settings</DrawerTitle>
-              <SettingsPanel className="min-h-0 w-full flex-1 border-l-0" />
+              <SettingsPanel
+                className="min-h-0 w-full flex-1 border-l-0"
+                bottomInset={`calc(${drawerOffscreenPct}dvh + env(safe-area-inset-bottom))`}
+              />
             </DrawerContent>
           </Drawer>
         )}
