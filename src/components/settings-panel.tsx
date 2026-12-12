@@ -25,12 +25,12 @@ function ThemePicker() {
       <div className="px-2 pt-0.5 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
         Appearance
       </div>
-      <div className="rounded-xl border bg-card/95 p-2 shadow-2xs">
+      <div className="rounded-xl border bg-card/95 p-2.5 shadow-2xs">
         <div
           role="radiogroup"
           aria-label="Reading theme"
           data-vaul-no-drag
-          className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-0.5"
+          className="grid h-8 grid-cols-3 divide-x divide-border overflow-hidden rounded-lg border bg-background shadow-2xs"
         >
           {readingThemes.map((option) => {
             const active = theme === option.value
@@ -42,10 +42,10 @@ function ThemePicker() {
                 aria-checked={active}
                 onClick={() => setTheme(option.value)}
                 className={cn(
-                  'flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition-all',
+                  'flex h-full items-center justify-center gap-1.5 px-2 text-xs transition-colors',
                   active
-                    ? 'bg-card text-foreground shadow-xs ring-1 ring-border/70 dark:bg-accent'
-                    : 'text-muted-foreground hover:text-foreground',
+                    ? 'bg-[var(--brand)]/12 font-semibold text-[var(--brand)]'
+                    : 'font-medium text-muted-foreground hover:bg-accent/50 hover:text-foreground',
                 )}
               >
                 <span
@@ -83,11 +83,8 @@ export function SettingsPanel(props: SettingsPanelProps) {
         props.className,
       )}
     >
-      <div className="flex items-center gap-1.5 border-b px-3 py-2.5">
-        <div
-          role="tablist"
-          className="grid min-w-0 flex-1 grid-cols-2 rounded-lg bg-muted p-0.5"
-        >
+      <div className="flex h-11 shrink-0 items-stretch justify-between gap-2 border-b px-3.5">
+        <div role="tablist" className="flex items-stretch gap-5">
           {tabs.map((t) => {
             const active = tab === t.value
             return (
@@ -98,19 +95,25 @@ export function SettingsPanel(props: SettingsPanelProps) {
                 aria-selected={active}
                 onClick={() => setTab(t.value)}
                 className={cn(
-                  'rounded-md px-2.5 py-1 text-xs font-medium transition-all',
+                  'relative flex items-center text-xs transition-colors',
                   active
-                    ? 'bg-card text-foreground shadow-xs ring-1 ring-border/70 dark:bg-accent'
-                    : 'text-muted-foreground hover:text-foreground',
+                    ? 'font-semibold text-foreground'
+                    : 'font-medium text-muted-foreground hover:text-foreground',
                 )}
               >
                 {t.label}
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-0 bottom-0 h-0.5 rounded-t-full bg-[var(--brand)]"
+                  />
+                )}
               </button>
             )
           })}
         </div>
         {props.inDrawer && (
-          <div className="flex shrink-0 items-center gap-0.5 pl-0.5">
+          <div className="flex shrink-0 items-center gap-0.5">
             <PrintButton />
             <AccountMenu icon />
           </div>

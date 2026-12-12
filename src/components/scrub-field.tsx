@@ -23,9 +23,6 @@ export interface ScrubFieldProps {
   onChange: (value: number) => void
   min: number
   max: number
-  /** Typical range mapped to the 0..100% level bar fill. Defaults to [min, max]. */
-  softMin?: number
-  softMax?: number
   step: number
   /** Pixels of horizontal drag per step increment. */
   pxPerStep?: number
@@ -145,8 +142,6 @@ export function ScrubField({
   onChange,
   min,
   max,
-  softMin = min,
-  softMax = max,
   step,
   pxPerStep = 10,
   decimalPoints = 0,
@@ -264,7 +259,7 @@ export function ScrubField({
         return
       }
       clearTimer()
-      engageScrub(active.pointerType === 'touch')
+      engageScrub(true)
       // Reset origin so scrubbing starts smoothly without jumping by slop
       active.startX = e.clientX
       return
@@ -333,7 +328,7 @@ export function ScrubField({
     }
   }
 
-  const pct = valueToLevelPct(value, softMin, softMax)
+  const pct = valueToLevelPct(value, min, max)
 
   return (
     <>

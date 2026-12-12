@@ -7,15 +7,16 @@ import {
 } from '@/lib/scrub'
 
 describe('valueToLevelPct', () => {
-  it('maps values inside the soft range to 0..100', () => {
-    expect(valueToLevelPct(6, 6, 26)).toBe(0)
-    expect(valueToLevelPct(16, 6, 26)).toBe(50)
-    expect(valueToLevelPct(26, 6, 26)).toBe(100)
+  it('maps true min/max to 0 and 100 with a sqrt curve in between', () => {
+    expect(valueToLevelPct(1, 1, 100)).toBe(0)
+    expect(valueToLevelPct(25, 0, 100)).toBe(50)
+    expect(valueToLevelPct(100, 1, 100)).toBe(100)
   })
 
-  it('clamps out-of-range values cleanly', () => {
-    expect(valueToLevelPct(2, 6, 26)).toBe(0)
-    expect(valueToLevelPct(80, 6, 26)).toBe(100)
+  it('never reaches 100% before true max and clamps out-of-range values', () => {
+    expect(valueToLevelPct(28, 1, 100)).toBeLessThan(100)
+    expect(valueToLevelPct(0, 1, 100)).toBe(0)
+    expect(valueToLevelPct(150, 1, 100)).toBe(100)
   })
 })
 

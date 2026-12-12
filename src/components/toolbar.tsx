@@ -119,7 +119,7 @@ function SegmentedControl<T extends string>({
         role="radiogroup"
         aria-label={label}
         data-vaul-no-drag
-        className="inline-flex shrink-0 items-center rounded-lg bg-muted p-0.5"
+        className="inline-flex h-8 shrink-0 items-stretch divide-x divide-border overflow-hidden rounded-lg border bg-background shadow-2xs"
       >
         {options.map((option) => {
           const active = option.value === value
@@ -132,10 +132,10 @@ function SegmentedControl<T extends string>({
               aria-label={option.ariaLabel ?? option.label}
               onClick={() => onChange(option.value)}
               className={cn(
-                'rounded-md px-2 py-1 text-[11px] font-medium whitespace-nowrap transition-all',
+                'flex h-full items-center justify-center px-2 text-xs whitespace-nowrap transition-colors',
                 active
-                  ? 'bg-card text-foreground shadow-xs ring-1 ring-border/70 dark:bg-accent'
-                  : 'text-muted-foreground hover:text-foreground',
+                  ? 'bg-[var(--brand)]/12 font-semibold text-[var(--brand)]'
+                  : 'font-medium text-muted-foreground hover:bg-accent/50 hover:text-foreground',
               )}
             >
               {option.label}
@@ -316,8 +316,6 @@ export function TextToolbar() {
             onChange={(v) => setDocumentAttribute({ fontSize: v })}
             min={1}
             max={100}
-            softMin={6}
-            softMax={28}
             step={1}
             pxPerStep={12}
             unit="mm"
@@ -354,8 +352,6 @@ export function LayoutToolbar() {
             onChange={(v) => setDocumentAttribute({ columns: v })}
             min={1}
             max={50}
-            softMin={6}
-            softMax={36}
             step={1}
             pxPerStep={12}
             className="w-28"
@@ -402,8 +398,6 @@ export function SpacingToolbar() {
               onChange={(v) => setDocumentAttribute({ marginX: v })}
               min={0}
               max={80}
-              softMin={0}
-              softMax={40}
               step={5}
               pxPerStep={16}
               unit="mm"
@@ -415,8 +409,6 @@ export function SpacingToolbar() {
               onChange={(v) => setDocumentAttribute({ marginY: v })}
               min={0}
               max={80}
-              softMin={0}
-              softMax={40}
               step={5}
               pxPerStep={16}
               unit="mm"
@@ -435,8 +427,6 @@ export function SpacingToolbar() {
               onChange={(v) => setDocumentAttribute({ gapX: v })}
               min={0}
               max={30}
-              softMin={0}
-              softMax={6}
               step={0.1}
               pxPerStep={10}
               decimalPoints={1}
@@ -449,8 +439,6 @@ export function SpacingToolbar() {
               onChange={(v) => setDocumentAttribute({ gapY: v })}
               min={0}
               max={30}
-              softMin={0}
-              softMax={8}
               step={0.1}
               pxPerStep={10}
               decimalPoints={1}
@@ -551,8 +539,6 @@ export function PinyinToolbar() {
             onChange={(v) => setDocumentAttribute({ pinyinSize: v })}
             min={0}
             max={20}
-            softMin={1.5}
-            softMax={8}
             step={0.1}
             pxPerStep={10}
             decimalPoints={1}
@@ -564,8 +550,6 @@ export function PinyinToolbar() {
             onChange={(v) => setDocumentAttribute({ pinyinOffset: v })}
             min={0}
             max={20}
-            softMin={0}
-            softMax={6}
             step={0.1}
             pxPerStep={10}
             decimalPoints={1}

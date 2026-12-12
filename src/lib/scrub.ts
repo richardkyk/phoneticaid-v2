@@ -1,17 +1,19 @@
 import { clamp } from './utils'
 
 /**
- * Computes the 0..100 fill percentage for a scrubbable level bar using a
- * "soft" typical range (so common values read clearly along the bar even when
- * the hard max allows extreme numbers via typing).
+ * Computes the 0..100 fill percentage for a scrubbable level bar across the
+ * field's true [min, max] bounds using a gentle sqrt curve:
+ * - Hits 0% only at true `min` and 100% only at true `max` (never fills up early).
+ * - Keeps everyday values readable instead of cramped into a tiny sliver.
  */
 export function valueToLevelPct(
   value: number,
-  softMin: number,
-  softMax: number,
+  min: number,
+  max: number,
 ): number {
-  if (!Number.isFinite(value) || softMax <= softMin) return 0
-  return clamp(((value - softMin) / (softMax - softMin)) * 100, 0, 100)
+  if (!Number.isFinite(value) || max <= min) return 0
+  const normalized = clamp((value - min) / (max - min), 0, 1)
+  return Math.sqrt(normalized) * 100
 }
 
 /**
