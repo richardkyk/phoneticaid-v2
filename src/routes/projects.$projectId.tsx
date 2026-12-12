@@ -9,7 +9,10 @@ import { createFileRoute, redirect } from '@tanstack/react-router'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useEffect, useState } from 'react'
 
-const DRAWER_SNAPS: Array<number | string> = [0.42, 0.78]
+// Drawer is 78dvh tall so the upper snap sits at translateY(0) (snap = 1),
+// where Vaul allows inner scrolling instead of dragging/closing the sheet.
+// At snap 0.64, Vaul offsets by 36dvh so 42dvh remains visible.
+const DRAWER_SNAPS: Array<number | string> = [0.64, 1]
 
 // A project's workspace
 export const Route = createFileRoute('/projects/$projectId')({
@@ -42,8 +45,7 @@ function Workspace() {
   useEffect(() => {
     if (!drawerOpen) setSnap(DRAWER_SNAPS[0])
   }, [drawerOpen])
-  const drawerOffscreenPct =
-    typeof snap === 'number' ? Math.round((1 - snap) * 100) : 58
+  const drawerExpanded = snap === DRAWER_SNAPS[1]
   // a pinch zooms the pages (see canvas.tsx), anywhere else (e.g. on the
   // drawer) it would zoom the whole app in Safari
   useEffect(() => {
@@ -88,7 +90,7 @@ function Workspace() {
             }}
           >
             <DrawerContent
-              className="h-dvh bg-sidebar data-[vaul-drawer-direction=bottom]:mt-0 data-[vaul-drawer-direction=bottom]:max-h-none print:hidden"
+              className="h-[78dvh] bg-sidebar data-[vaul-drawer-direction=bottom]:mt-0 data-[vaul-drawer-direction=bottom]:max-h-none print:hidden"
               onFocusCapture={(e) => {
                 if (
                   e.target instanceof HTMLInputElement &&
@@ -102,7 +104,8 @@ function Workspace() {
               <DrawerTitle className="sr-only">Settings</DrawerTitle>
               <SettingsPanel
                 className="min-h-0 w-full flex-1 border-l-0"
-                bottomInset={`calc(${drawerOffscreenPct}dvh + env(safe-area-inset-bottom))`}
+                scrollable={drawerExpanded}
+                bottomInset="env(safe-area-inset-bottom)"
               />
             </DrawerContent>
           </Drawer>
