@@ -8,13 +8,9 @@ import { clamp, cn } from '@/lib/utils'
 import { gridToPosition } from '@/lib/layout'
 import { SelectionHandles } from './selection-handles'
 import { EditMenu, useEditMenuStore } from './edit-menu'
+import { HiddenInput, handleEditorKeyDown } from './hidden-input'
 import {
-  HiddenInput,
-  handleEditorKeyDown,
-  inputTouchedRecently,
-  onCaretTarget,
-} from './hidden-input'
-import {
+  TOUCH_SLOP,
   pinyinAt,
   useDrawerTap,
   useTouchGestures,
@@ -23,6 +19,24 @@ import {
 import { useReadingsStore } from '@/lib/stores/readings-store'
 import { useUiStore } from '@/lib/stores/ui-store'
 import React, { Fragment, useCallback, useEffect, useRef } from 'react'
+
+// Inner edge margin (px) that triggers auto-panning during touch drags.
+const TOUCH_AUTO_PAN_EDGE = 24
+
+type DragMode =
+  | {
+      kind: 'selection'
+      pointerId: number
+      wordAnchor: [number, number] | null
+      isTouch: boolean
+    }
+  | {
+      kind: 'caret'
+      pointerId: number
+      startX: number
+      startY: number
+      moved: boolean
+    }
 
 // The caret position (absolute row and col) for a point on a page's grid
 const getRowColFromCoords = (
@@ -87,14 +101,12 @@ interface EditorProps {
 }
 export const Editor: React.FC<EditorProps> = (props) => {
   const inputRef = useRef<HTMLTextAreaElement>(null)
-  const isSelectingRef = useRef(false)
-
+  const dragRef = useRef<DragMode | null>(null)
   const pointerRef = useRef<{ x: number; y: number } | null>(null)
   const autoPanRef = useRef<number | null>(null)
   const lastPanTimeRef = useRef<number | null>(null)
-  // the word a finger long pressed, which its selection grows from a word at
-  // a time (so it doesn't shrink as the finger wobbles)
-  const wordAnchorRef = useRef<[number, number] | null>(null)
+  const keepKeyboardClosedRef = useRef(false)
+  const suppressNextClickRef = useRef(false)
 
   // the caret position (absolute offset) for a point, on the nearest page
   const indexAtPoint = useCallback((x: number, y: number) => {
@@ -110,17 +122,37 @@ export const Editor: React.FC<EditorProps> = (props) => {
     return gridToPosition(currentLayout(), row, col).index
   }, [])
 
-  // extends the selection to the point under the pointer, using the nearest
-  // page so the selection keeps tracking when the pointer leaves the pages
-  const selectToPointer = useCallback(() => {
+  // a tap puts the caret there, like a click
+  const placeCaret = useCallback((x: number, y: number) => {
+    const viewportEl = props.viewportRef.current
+    const page = viewportEl && findNearestPage(viewportEl, y)
+    if (!page) return
+    const { row, col } = getRowColFromCoords(
+      x,
+      y,
+      page.pageIndex,
+      page.gridRect,
+    )
+    useCursorStore.getState().resetSelection()
+    useCursorStore.getState().setCursorByRowCol(row, col, false)
+  }, [])
+
+  // Updates the caret or selection under the active drag pointer.
+  const updateDragTarget = useCallback(() => {
+    const drag = dragRef.current
     const pointer = pointerRef.current
     const viewportEl = props.viewportRef.current
-    if (!pointer || !viewportEl) return
-    const anchor = wordAnchorRef.current
-    if (anchor) {
+    if (!drag || !pointer || !viewportEl) return
+
+    if (drag.kind === 'caret') {
+      placeCaret(pointer.x, pointer.y)
+      return
+    }
+
+    if (drag.wordAnchor) {
       const index = indexAtPoint(pointer.x, pointer.y)
       if (index === null) return
-      let [start, end] = anchor
+      let [start, end] = drag.wordAnchor
       if (index > end) end = wordRange(index - 1)[1]
       else if (index < start) start = wordRange(index)[0]
       useCursorStore.getState().selectRange(start, end, false)
@@ -139,24 +171,39 @@ export const Editor: React.FC<EditorProps> = (props) => {
     // the drag controls panning, so don't pan the caret into view
     useCursorStore.getState().setCursorByRowCol(row, col, false)
     useCursorStore.getState().setSelection(row, col, false)
-  }, [])
+  }, [indexAtPoint, placeCaret])
 
-  // pans while the pointer is dragged outside the editor, faster the further
-  // away it is
+  // Pans while the pointer is dragged near or past viewport edges, faster the
+  // further out it moves.
   const autoPan = useCallback(
     (time: number) => {
       autoPanRef.current = null
+      const drag = dragRef.current
       const pointer = pointerRef.current
       const viewportEl = props.viewportRef.current
       const lastTime = lastPanTimeRef.current ?? time
       lastPanTimeRef.current = null
-      if (!isSelectingRef.current || !pointer || !viewportEl) return
+      if (!drag || !pointer || !viewportEl) return
 
       const rect = viewportEl.getBoundingClientRect()
+      const touchDrag = drag.kind === 'caret' || drag.isTouch
+      const keyboardHeight = touchDrag
+        ? useCameraStore.getState().keyboardHeight
+        : 0
+      const usableBottom = Math.max(rect.top, rect.bottom - keyboardHeight)
+      const edgeX =
+        touchDrag && rect.width > TOUCH_AUTO_PAN_EDGE * 2
+          ? TOUCH_AUTO_PAN_EDGE
+          : 0
+      const edgeY =
+        touchDrag && usableBottom - rect.top > TOUCH_AUTO_PAN_EDGE * 2
+          ? TOUCH_AUTO_PAN_EDGE
+          : 0
+
       const distance = (pos: number, start: number, end: number) =>
         pos < start ? pos - start : pos > end ? pos - end : 0
-      const dx = distance(pointer.x, rect.left, rect.right)
-      const dy = distance(pointer.y, rect.top, rect.bottom)
+      const dx = distance(pointer.x, rect.left + edgeX, rect.right - edgeX)
+      const dy = distance(pointer.y, rect.top + edgeY, usableBottom - edgeY)
       if (dx === 0 && dy === 0) return
 
       // px per second, time based so the speed doesn't depend on the frame rate
@@ -167,93 +214,144 @@ export const Editor: React.FC<EditorProps> = (props) => {
           -clamp(dx * 10, -2000, 2000) * elapsed,
           -clamp(dy * 10, -2000, 2000) * elapsed,
         )
-      selectToPointer()
+      updateDragTarget()
       lastPanTimeRef.current = time
       autoPanRef.current = requestAnimationFrame(autoPan)
     },
-    [selectToPointer],
+    [updateDragTarget],
   )
 
-  // the pointer dragging out a selection (mouse, pen, or touch after a long
-  // press)
-  const selectingPointerRef = useRef<number | null>(null)
-
-  const handleSelectMove = useCallback(
+  const handleDragMove = useCallback(
     (e: PointerEvent) => {
-      if (e.pointerId !== selectingPointerRef.current) return
+      const drag = dragRef.current
+      if (!drag || e.pointerId !== drag.pointerId) return
       pointerRef.current = { x: e.clientX, y: e.clientY }
-      selectToPointer()
+      if (
+        drag.kind === 'caret' &&
+        !drag.moved &&
+        Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) >
+          TOUCH_SLOP
+      ) {
+        drag.moved = true
+      }
+      updateDragTarget()
       if (autoPanRef.current === null) {
         autoPanRef.current = requestAnimationFrame(autoPan)
       }
     },
-    [selectToPointer, autoPan],
+    [updateDragTarget, autoPan],
   )
 
-  const handleSelectEnd = useCallback(
+  const handleDragEnd = useCallback(
     (e: PointerEvent) => {
-      if (e.pointerId !== selectingPointerRef.current) return
-      selectingPointerRef.current = null
-      isSelectingRef.current = false
-      wordAnchorRef.current = null
+      const drag = dragRef.current
+      if (!drag || e.pointerId !== drag.pointerId) return
+      dragRef.current = null
       pointerRef.current = null
       delete props.viewportRef.current?.dataset.selecting
       if (autoPanRef.current !== null) {
         cancelAnimationFrame(autoPanRef.current)
         autoPanRef.current = null
       }
-      // a finger's selection is for reading, so the keyboard stays closed
-      // (with its Cut/Copy menu, once the finger's lifted, as on iOS)
+      lastPanTimeRef.current = null
+
+      window.removeEventListener('pointermove', handleDragMove)
+      window.removeEventListener('pointerup', handleDragEnd)
+      window.removeEventListener('pointercancel', handleDragEnd)
+
+      if (drag.kind === 'caret') {
+        suppressNextClickRef.current = true
+        inputRef.current?.focus({ preventScroll: true })
+        if (e.type === 'pointerup' && !drag.moved) {
+          useEditMenuStore.getState().openCaret()
+        }
+        return
+      }
+
+      // A reading-mode touch selection keeps the keyboard closed and shows
+      // EditMenu on pointer up; mouse/pen selection keeps keyboard focus.
       if (e.pointerType !== 'touch') {
         inputRef.current?.focus({ preventScroll: true })
       } else {
-        useEditMenuStore.getState().show()
+        suppressNextClickRef.current = true
+        useEditMenuStore.getState().openSelection()
       }
       useTranslateStore.getState().translateSelection()
-
-      window.removeEventListener('pointermove', handleSelectMove)
-      window.removeEventListener('pointerup', handleSelectEnd)
-      window.removeEventListener('pointercancel', handleSelectEnd)
     },
-    [handleSelectMove],
+    [handleDragMove],
   )
 
-  // the selection follows the pointer until it's lifted, a word at a time
-  // when it's given the word it started from
-  const followPointer = (pointerId: number, word?: [number, number]) => {
-    selectingPointerRef.current = pointerId
-    wordAnchorRef.current = word ?? null
-    isSelectingRef.current = true
-    // stops a touch from panning the canvas (see canvas.tsx)
+  useEffect(() => {
+    return () => {
+      if (autoPanRef.current !== null) {
+        cancelAnimationFrame(autoPanRef.current)
+        autoPanRef.current = null
+      }
+      window.removeEventListener('pointermove', handleDragMove)
+      window.removeEventListener('pointerup', handleDragEnd)
+      window.removeEventListener('pointercancel', handleDragEnd)
+    }
+  }, [handleDragMove, handleDragEnd])
+
+  // Extends a selection following the pointer until lifted.
+  const followPointer = (
+    pointerId: number,
+    word: [number, number] | undefined,
+    isTouch: boolean,
+  ) => {
+    dragRef.current = {
+      kind: 'selection',
+      pointerId,
+      wordAnchor: word ?? null,
+      isTouch,
+    }
+    // Stops a touch from panning the canvas (see canvas.tsx).
     if (props.viewportRef.current)
       props.viewportRef.current.dataset.selecting = ''
-    window.addEventListener('pointermove', handleSelectMove)
-    window.addEventListener('pointerup', handleSelectEnd)
-    window.addEventListener('pointercancel', handleSelectEnd)
+    window.addEventListener('pointermove', handleDragMove)
+    window.addEventListener('pointerup', handleDragEnd)
+    window.addEventListener('pointercancel', handleDragEnd)
   }
 
-  // a tap puts the caret there, like a click
-  const placeCaret = (x: number, y: number) => {
-    const viewportEl = props.viewportRef.current
-    const page = viewportEl && findNearestPage(viewportEl, y)
-    if (!page) return
-    const { row, col } = getRowColFromCoords(
-      x,
-      y,
-      page.pageIndex,
-      page.gridRect,
-    )
-    useCursorStore.getState().resetSelection()
-    useCursorStore.getState().setCursorByRowCol(row, col, false)
+  // Enters smooth caret-drag mode on long-press while editing.
+  const followCaret = (pointerId: number, startX: number, startY: number) => {
+    dragRef.current = {
+      kind: 'caret',
+      pointerId,
+      startX,
+      startY,
+      moved: false,
+    }
+    pointerRef.current = { x: startX, y: startY }
+    if (props.viewportRef.current)
+      props.viewportRef.current.dataset.selecting = ''
+    placeCaret(startX, startY)
+    window.addEventListener('pointermove', handleDragMove)
+    window.addEventListener('pointerup', handleDragEnd)
+    window.addEventListener('pointercancel', handleDragEnd)
   }
 
-  // closes the on-screen keyboard while a finger selects, so it doesn't
-  // cover the translation
+  // Closes the on-screen keyboard while a reading-mode selection is active.
   const closeKeyboard = () => {
     inputRef.current?.blur()
   }
 
-  const touch = useTouchGestures({ followPointer, placeCaret, closeKeyboard })
+  const setKeepKeyboardClosed = (keepClosed: boolean) => {
+    keepKeyboardClosedRef.current = keepClosed
+  }
+
+  const suppressNextClick = () => {
+    suppressNextClickRef.current = true
+  }
+
+  const touch = useTouchGestures({
+    followPointer: (pointerId, word) => followPointer(pointerId, word, true),
+    followCaret,
+    placeCaret,
+    closeKeyboard,
+    setKeepKeyboardClosed,
+    suppressNextClick,
+  })
 
   const lastPointerTypeRef = useRef('')
   // the press started while the settings drawer was open
@@ -262,8 +360,8 @@ export const Editor: React.FC<EditorProps> = (props) => {
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     lastPointerTypeRef.current = e.pointerType
-    // a tap on a finger's selection toggles it (see touch-gestures.ts)
-    const menuWasOpen = useEditMenuStore.getState().open
+    suppressNextClickRef.current = false
+    const menuWasOpen = useEditMenuStore.getState().mode !== 'closed'
     useEditMenuStore.getState().hide()
     // while the settings drawer's open the pages can be panned and zoomed to
     // see its changes, and a tap only closes it
@@ -289,11 +387,9 @@ export const Editor: React.FC<EditorProps> = (props) => {
       return
     }
 
-    // a finger pans, so selecting takes a long press (or a double tap)
+    // Touch gestures handle taps, multi-taps, and long presses on pages.
     if (e.pointerType === 'touch') {
-      // a long press on the caret drags it, with iOS's magnifier, as in a
-      // text field, rather than selecting the word there too
-      if (onCaretTarget(inputRef.current, e.clientX, e.clientY)) return
+      keepKeyboardClosedRef.current = false
       touch.handlePointerDown(e, menuWasOpen)
       return
     }
@@ -309,7 +405,7 @@ export const Editor: React.FC<EditorProps> = (props) => {
     )
     useCursorStore.getState().setCursorByRowCol(row, col)
     useCursorStore.getState().setSelection(row, col, true)
-    followPointer(e.pointerId)
+    followPointer(e.pointerId, undefined, false)
   }
 
   useEffect(() => {
@@ -359,17 +455,21 @@ export const Editor: React.FC<EditorProps> = (props) => {
     e.preventDefault()
     // it closed the settings drawer, rather than opening the keyboard
     if (drawerPressRef.current) return
+    if (suppressNextClickRef.current) {
+      suppressNextClickRef.current = false
+      return
+    }
     if (lastPointerTypeRef.current === 'touch') {
-      // the click after a finger on the caret (e.g. dragging it with iOS's
-      // magnifier) keeps the keyboard, wherever it lands
-      if (e.target === inputRef.current || inputTouchedRecently()) return
       // tapping off the pages closes the keyboard, as elsewhere on phones
       if (!(e.target as HTMLElement).closest('[data-page]')) {
         closeKeyboard()
+        useEditMenuStore.getState().hide()
         return
       }
-      // the click after a finger selects (a double tap) would open the keyboard
-      if (useCursorStore.getState().getSelection()) return
+      if (keepKeyboardClosedRef.current) {
+        keepKeyboardClosedRef.current = false
+        return
+      }
     }
     inputRef.current?.focus({ preventScroll: true })
     // a tap near the keyboard brings the caret up clear of it
@@ -388,13 +488,24 @@ export const Editor: React.FC<EditorProps> = (props) => {
           props.className,
         )}
         onPointerDown={handlePointerDown}
+        onMouseDown={(e) => {
+          if (
+            document.activeElement === inputRef.current &&
+            (e.target as HTMLElement).closest('[data-page]')
+          ) {
+            e.preventDefault()
+          }
+        }}
         onClick={handleClick}
       >
         {props.children}
       </div>
-      <SelectionHandles indexAtPoint={indexAtPoint} />
+      <SelectionHandles
+        indexAtPoint={indexAtPoint}
+        viewportRef={props.viewportRef}
+      />
       <EditMenu />
-      <HiddenInput ref={inputRef} placeCaret={placeCaret} />
+      <HiddenInput ref={inputRef} />
     </Fragment>
   )
 }

@@ -1,4 +1,4 @@
-import { useCursorStore } from '@/lib/stores/cursor-store'
+import { useCursorStore, useSelection } from '@/lib/stores/cursor-store'
 import { DocumentStore } from '@/lib/stores/document-store'
 import { Fragment } from 'react/jsx-runtime'
 import { Cell, GridPoint, Layout, positionToGrid } from '@/lib/layout'
@@ -153,6 +153,7 @@ export const Cursor = (props: CursorProps) => {
   const { document, layout } = props
 
   const focused = useCursorStore((state) => state.focused)
+  const selection = useSelection()
   const index = useCursorStore((state) => state.index)
   const virtual = useCursorStore((state) => state.virtual)
   const affinity = useCursorStore((state) => state.affinity)
@@ -172,11 +173,11 @@ export const Cursor = (props: CursorProps) => {
           {`(${row},${col}) -> ${index}+${virtual} ${affinity}`}
         </div>
       )}
-      {focused && (
+      {focused && !selection && (
         <div
           id="cursor"
           key={`${rect.x}-${rect.y}`}
-          className="absolute bg-black opacity-100 animate-caret-blink scroll-mb-[100px] print:hidden scroll-mt-[100px]"
+          className="pointer-events-none absolute bg-black opacity-100 animate-caret-blink scroll-mb-[100px] print:hidden scroll-mt-[100px]"
           style={rectStyle(rect, document)}
         ></div>
       )}

@@ -18,6 +18,44 @@ export const wordRange = (index: number): [number, number] => {
   return word ? [word.start, word.end] : [index, index + 1]
 }
 
+// The character index of a selectable non-whitespace character adjacent to
+// `cursorIndex`, or -1 when there is none.
+export const selectableIndexAtCaret = (text: string, cursorIndex: number) => {
+  if (text.length === 0) return -1
+  if (cursorIndex < text.length && !/\s/.test(text[cursorIndex] ?? '')) {
+    return cursorIndex
+  }
+  if (cursorIndex > 0 && !/\s/.test(text[cursorIndex - 1] ?? '')) {
+    return cursorIndex - 1
+  }
+  return -1
+}
+
+// Selects the word around the current caret as a touch selection and switches
+// EditMenu to selection mode without blurring the keyboard.
+export const selectWordAtCaret = () => {
+  const cursor = useCursorStore.getState()
+  const text = getText(useProjectsStore.getState().getActiveProject().pt)
+  const index = selectableIndexAtCaret(text, cursor.index)
+  if (index < 0) return false
+  const [start, end] = wordRange(index)
+  cursor.selectRange(start, end, false)
+  cursor.setTouchSelection(true)
+  useEditMenuStore.getState().openSelection()
+  useTranslateStore.getState().translateSelection()
+  return true
+}
+
+// Whether client point (x, y) is within `radius` px of #cursor's bounding rect.
+// Works in both horizontal and vertical writing modes.
+export const isNearCaret = (x: number, y: number, radius = 28) => {
+  const rect = document.getElementById('cursor')?.getBoundingClientRect()
+  if (!rect || (rect.width === 0 && rect.height === 0)) return false
+  const dx = x < rect.left ? rect.left - x : x > rect.right ? x - rect.right : 0
+  const dy = y < rect.top ? rect.top - y : y > rect.bottom ? y - rect.bottom : 0
+  return Math.hypot(dx, dy) <= radius
+}
+
 // The character whose pinyin is under the pointer, -1 for none (or when it
 // has no pinyin)
 export const pinyinAt = (target: EventTarget) => {
@@ -29,14 +67,14 @@ export const pinyinAt = (target: EventTarget) => {
   return pinyin[index] ? index : -1
 }
 
-// how long a finger rests before selecting, and how far it can move first
-const LONG_PRESS_MS = 450
+// How long a finger rests before entering long-press mode, and movement slop.
+export const LONG_PRESS_MS = 400
 export const TOUCH_SLOP = 10
-// time and distance between the taps of a double tap
-const DOUBLE_TAP_MS = 350
-const DOUBLE_TAP_DISTANCE = 30
+// Time and distance thresholds for multi-tap chains (single -> double -> triple).
+export const MULTI_TAP_MS = 350
+export const MULTI_TAP_DISTANCE = 30
 
-// the character under a touch, -1 for none
+// The character under a touch, -1 for none
 const cellIndex = (target: EventTarget) => {
   const el = (target as HTMLElement).closest<HTMLElement>('[data-index]')
   return el ? Number(el.dataset.index) : -1
@@ -87,36 +125,72 @@ export function useDrawerTap() {
   }, [])
 }
 
-interface TouchActions {
-  // the selection follows the pointer until it's lifted
+export interface TouchActions {
+  // Extends a reading-mode touch selection word-by-word until pointer up.
   followPointer: (pointerId: number, word?: [number, number]) => void
+  // Enters editing-mode caret drag until pointer up.
+  followCaret: (pointerId: number, startX: number, startY: number) => void
   placeCaret: (x: number, y: number) => void
   closeKeyboard: () => void
+  // Tells Editor.handleClick whether the synthetic click following this touch
+  // must keep the software keyboard closed.
+  setKeepKeyboardClosed: (keepClosed: boolean) => void
+  // Suppresses the synthetic click after a menu-toggle tap so the view does
+  // not unexpectedly pan or re-trigger focus logic.
+  suppressNextClick: () => void
 }
 
-// Selecting with a finger, which otherwise pans: a long press selects the
-// word under it (dragging then extends the selection), and a double tap
-// selects the sentence. Either is translated.
+interface TapChain {
+  count: 1 | 2 | 3
+  time: number
+  x: number
+  y: number
+  focusedAtFirstTap: boolean
+}
+
+interface ActivePress {
+  pointerId: number
+  x: number
+  y: number
+  index: number
+  onPinyin: boolean
+  menuWasOpen: boolean
+  focusedAtDown: boolean
+  nearCaret: boolean
+  timer: number
+}
+
+// Touch gesture state machine for single/double/triple tap and long-press
+// (reading-mode word selection vs editing-mode caret drag).
 export function useTouchGestures(actions: TouchActions) {
-  // the handlers are made once, so the listeners they add can be removed
   const actionsRef = useRef(actions)
   actionsRef.current = actions
-  return useMemo(() => touchGestures(actionsRef), [])
+  return useMemo(() => createTouchGestures(() => actionsRef.current), [])
 }
 
-function touchGestures(actionsRef: React.RefObject<TouchActions>) {
-  let press: {
-    pointerId: number
-    x: number
-    y: number
-    index: number
-    // the finger's on the character's pinyin
-    onPinyin: boolean
-    // the Cut/Copy menu was showing when the finger went down
-    menuWasOpen: boolean
-    timer: number
-  } | null = null
-  let lastTap: { time: number; x: number; y: number } | null = null
+export function createTouchGestures(getActions: () => TouchActions) {
+  let press: ActivePress | null = null
+  let lastTap: TapChain | null = null
+  // Tracks every active touch pointer so a second finger landing mid-pan or
+  // mid-pinch cannot start a stray tap or long press.
+  const activeTouches = new Set<number>()
+
+  const removeActiveTouch = (e: PointerEvent) => {
+    if (!activeTouches.delete(e.pointerId)) return
+    if (activeTouches.size === 0) {
+      window.removeEventListener('pointerup', removeActiveTouch, true)
+      window.removeEventListener('pointercancel', removeActiveTouch, true)
+    }
+  }
+
+  const trackActiveTouch = (pointerId: number) => {
+    const wasEmpty = activeTouches.size === 0
+    activeTouches.add(pointerId)
+    if (wasEmpty) {
+      window.addEventListener('pointerup', removeActiveTouch, true)
+      window.addEventListener('pointercancel', removeActiveTouch, true)
+    }
+  }
 
   const cancelPress = () => {
     if (!press) return
@@ -129,87 +203,170 @@ function touchGestures(actionsRef: React.RefObject<TouchActions>) {
 
   const handleMove = (e: PointerEvent) => {
     if (!press || e.pointerId !== press.pointerId) return
-    // it's a pan
     if (Math.hypot(e.clientX - press.x, e.clientY - press.y) > TOUCH_SLOP) {
+      // It is a pan, so drop any tap chain and prevent stray click focus.
       lastTap = null
+      getActions().setKeepKeyboardClosed(true)
       cancelPress()
     }
   }
 
+  const applyRangeSelection = (
+    start: number,
+    end: number,
+    focusedAtFirstTap: boolean,
+  ) => {
+    const actions = getActions()
+    if (!focusedAtFirstTap) {
+      actions.closeKeyboard()
+      actions.setKeepKeyboardClosed(true)
+    } else {
+      actions.setKeepKeyboardClosed(false)
+    }
+    const cursor = useCursorStore.getState()
+    cursor.selectRange(start, end, false)
+    cursor.setTouchSelection(true)
+    useEditMenuStore.getState().openSelection()
+    useTranslateStore.getState().translateSelection()
+  }
+
   const handleUp = (e: PointerEvent) => {
     if (!press || e.pointerId !== press.pointerId) return
-    const { index, onPinyin, menuWasOpen } = press
+    const { index, onPinyin, menuWasOpen, focusedAtDown, nearCaret } = press
     cancelPress()
+
     const now = performance.now()
-    const doubleTap =
-      lastTap &&
-      now - lastTap.time < DOUBLE_TAP_MS &&
+    const withinChain =
+      lastTap !== null &&
+      lastTap.count < 3 &&
+      now - lastTap.time < MULTI_TAP_MS &&
       Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) <
-        DOUBLE_TAP_DISTANCE
-    if (!doubleTap) {
-      lastTap = { time: now, x: e.clientX, y: e.clientY }
-      // a tap on a finger's selection shows (or hides) its Cut/Copy menu
-      // rather than putting the caret there; a tap off it does that
+        MULTI_TAP_DISTANCE
+
+    const count: 1 | 2 | 3 = withinChain ? ((lastTap!.count + 1) as 2 | 3) : 1
+    const focusedAtFirstTap = withinChain
+      ? lastTap!.focusedAtFirstTap
+      : focusedAtDown
+
+    const actions = getActions()
+
+    if (count === 1) {
+      if (onPinyin) {
+        lastTap = null
+        useReadingsStore.getState().setPicking(index)
+        useRevealStore.getState().setHovered(index, true, false)
+        actions.setKeepKeyboardClosed(true)
+        return
+      }
+
+      lastTap = {
+        count: 1,
+        time: now,
+        x: e.clientX,
+        y: e.clientY,
+        focusedAtFirstTap,
+      }
+
       const cursor = useCursorStore.getState()
       const selection = cursor.touchSelection && cursor.getSelection()
       if (
         selection &&
         index >= selection.start.index &&
-        index < selection.end.index &&
-        !onPinyin
+        index < selection.end.index
       ) {
-        if (!menuWasOpen) useEditMenuStore.getState().show()
+        if (!menuWasOpen) useEditMenuStore.getState().openSelection()
+        if (focusedAtDown) actions.suppressNextClick()
+        else actions.setKeepKeyboardClosed(true)
         return
       }
-      // tapping pinyin picks its reading
-      if (onPinyin) useReadingsStore.getState().setPicking(index)
-      else actionsRef.current.placeCaret(e.clientX, e.clientY)
-      // reveals the word's pinyin (its dictionary card is in the menu of a
-      // long press's selection)
+
+      if (!selection && focusedAtDown && nearCaret) {
+        if (!menuWasOpen) useEditMenuStore.getState().openCaret()
+        actions.suppressNextClick()
+        return
+      }
+
+      actions.placeCaret(e.clientX, e.clientY)
+      actions.setKeepKeyboardClosed(false)
       useRevealStore
         .getState()
-        .setHovered(index >= 0 ? index : null, onPinyin, false)
+        .setHovered(index >= 0 ? index : null, false, false)
       return
     }
+
+    if (count === 2) {
+      if (index < 0 || onPinyin) {
+        lastTap = null
+        return
+      }
+      lastTap = {
+        count: 2,
+        time: now,
+        x: e.clientX,
+        y: e.clientY,
+        focusedAtFirstTap,
+      }
+      const [start, end] = wordRange(index)
+      applyRangeSelection(start, end, focusedAtFirstTap)
+      return
+    }
+
+    // Triple tap selects the sentence containing `index`.
     lastTap = null
-    if (index < 0) return
+    if (index < 0 || onPinyin) return
     const { pt } = useProjectsStore.getState().getActiveProject()
     const [start, end] = sentenceAt(getText(pt), index)
     if (start === end) return
-    actionsRef.current.closeKeyboard()
-    // the finger's on the page, so it isn't moved
-    useCursorStore.getState().selectRange(start, end, false)
-    useCursorStore.getState().setTouchSelection(true)
-    useEditMenuStore.getState().show()
-    useTranslateStore.getState().translateSelection()
+    applyRangeSelection(start, end, focusedAtFirstTap)
   }
 
-  const handlePointerDown = (e: React.PointerEvent, menuWasOpen: boolean) => {
-    // a second finger is a pinch
-    if (press) {
+  const handlePointerDown = (
+    e: Pick<React.PointerEvent, 'pointerId' | 'clientX' | 'clientY' | 'target'>,
+    menuWasOpen: boolean,
+  ) => {
+    const otherFingerDown = activeTouches.size > 0
+    trackActiveTouch(e.pointerId)
+    // A second finger is a pinch, not a tap or long press.
+    if (press || otherFingerDown) {
       cancelPress()
+      lastTap = null
       return
     }
     const index = cellIndex(e.target)
-    const { pointerId } = e
+    const onPinyin = pinyinAt(e.target) >= 0
+    const focusedAtDown = useCursorStore.getState().focused
+    const nearCaret =
+      focusedAtDown && !onPinyin && isNearCaret(e.clientX, e.clientY)
+    const { pointerId, clientX: x, clientY: y } = e
+
     const timer = window.setTimeout(() => {
       cancelPress()
       lastTap = null
+      const actions = getActions()
+      if (useCursorStore.getState().focused) {
+        actions.setKeepKeyboardClosed(false)
+        actions.followCaret(pointerId, x, y)
+        return
+      }
       if (index < 0) return
       const word = wordRange(index)
-      actionsRef.current.closeKeyboard()
-      useCursorStore.getState().selectRange(word[0], word[1], false)
-      useCursorStore.getState().setTouchSelection(true)
-      actionsRef.current.followPointer(pointerId, word)
+      actions.closeKeyboard()
+      actions.setKeepKeyboardClosed(true)
+      const cursor = useCursorStore.getState()
+      cursor.selectRange(word[0], word[1], false)
+      cursor.setTouchSelection(true)
+      actions.followPointer(pointerId, word)
     }, LONG_PRESS_MS)
-    const onPinyin = pinyinAt(e.target) >= 0
+
     press = {
       pointerId,
-      x: e.clientX,
-      y: e.clientY,
+      x,
+      y,
       index,
       onPinyin,
       menuWasOpen,
+      focusedAtDown,
+      nearCaret,
       timer,
     }
     window.addEventListener('pointermove', handleMove)
@@ -217,5 +374,5 @@ function touchGestures(actionsRef: React.RefObject<TouchActions>) {
     window.addEventListener('pointercancel', cancelPress)
   }
 
-  return { handlePointerDown }
+  return { handlePointerDown, cancelPress }
 }

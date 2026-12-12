@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { useCameraStore } from '@/lib/stores/camera-store'
 import { useCursorStore, useSelection } from '@/lib/stores/cursor-store'
 import { useDocumentStore } from '@/lib/stores/document-store'
@@ -8,15 +8,19 @@ import { getLayout } from '@/lib/layout'
 import type { Position } from '@/lib/layout'
 import { isVertical } from '@/lib/geometry'
 import { caretViewportRect } from '@/lib/popover'
+import { clamp } from '@/lib/utils'
 import { useEditMenuStore } from './edit-menu'
 
 // size of the knob, and of the area around it a finger can grab
 const KNOB = 12
 const HIT = 44
+// inner edge margin (px) that triggers edge auto-panning on full-screen phones
+const AUTO_PAN_EDGE = 24
 
 interface SelectionHandlesProps {
   // the caret position (absolute offset) for a point in client px
   indexAtPoint: (x: number, y: number) => number | null
+  viewportRef: React.RefObject<HTMLDivElement | null>
 }
 // Handles at either end of a finger's selection, dragged to move that end.
 // The selection is translated again once a handle is let go.
@@ -24,7 +28,13 @@ export function SelectionHandles(props: SelectionHandlesProps) {
   const touchSelection = useCursorStore((state) => state.touchSelection)
   const selection = useSelection()
   if (!touchSelection || !selection) return null
-  return <Handles selection={selection} indexAtPoint={props.indexAtPoint} />
+  return (
+    <Handles
+      selection={selection}
+      indexAtPoint={props.indexAtPoint}
+      viewportRef={props.viewportRef}
+    />
+  )
 }
 
 interface HandlesProps extends SelectionHandlesProps {
@@ -52,6 +62,7 @@ function Handles(props: HandlesProps) {
             vertical={vertical}
             other={side === 'start' ? selection.end : selection.start}
             indexAtPoint={props.indexAtPoint}
+            viewportRef={props.viewportRef}
           />
         )
       })}
@@ -66,6 +77,7 @@ interface HandleProps {
   // the other end of the selection, which stays put while this one is dragged
   other: Position
   indexAtPoint: (x: number, y: number) => number | null
+  viewportRef: React.RefObject<HTMLDivElement | null>
 }
 function Handle(props: HandleProps) {
   const { side, rect, vertical } = props
@@ -74,7 +86,74 @@ function Handle(props: HandleProps) {
     fixed: number
     dx: number
     dy: number
+    clientX: number
+    clientY: number
   } | null>(null)
+  const autoPanRef = useRef<number | null>(null)
+  const lastPanTimeRef = useRef<number | null>(null)
+  const indexAtPointRef = useRef(props.indexAtPoint)
+  indexAtPointRef.current = props.indexAtPoint
+  const viewportRefRef = useRef(props.viewportRef)
+  viewportRefRef.current = props.viewportRef
+
+  useEffect(() => {
+    return () => {
+      if (autoPanRef.current !== null) {
+        cancelAnimationFrame(autoPanRef.current)
+        autoPanRef.current = null
+      }
+    }
+  }, [])
+
+  const updateSelection = (clientX: number, clientY: number) => {
+    const d = drag.current
+    if (!d) return
+    const index = indexAtPointRef.current(clientX + d.dx, clientY + d.dy)
+    // the selection keeps at least a character
+    if (index === null || index === d.fixed) return
+    useCursorStore
+      .getState()
+      .selectRange(Math.min(index, d.fixed), Math.max(index, d.fixed), false)
+  }
+
+  const autoPan = (time: number) => {
+    autoPanRef.current = null
+    const d = drag.current
+    const viewportEl = viewportRefRef.current.current
+    const lastTime = lastPanTimeRef.current ?? time
+    lastPanTimeRef.current = null
+    if (!d || !viewportEl) return
+
+    const viewRect = viewportEl.getBoundingClientRect()
+    const keyboardHeight = useCameraStore.getState().keyboardHeight
+    const usableBottom = Math.max(
+      viewRect.top,
+      viewRect.bottom - keyboardHeight,
+    )
+    const edgeX = viewRect.width > AUTO_PAN_EDGE * 2 ? AUTO_PAN_EDGE : 0
+    const edgeY =
+      usableBottom - viewRect.top > AUTO_PAN_EDGE * 2 ? AUTO_PAN_EDGE : 0
+    const distance = (pos: number, start: number, end: number) =>
+      pos < start ? pos - start : pos > end ? pos - end : 0
+    const dx = distance(
+      d.clientX,
+      viewRect.left + edgeX,
+      viewRect.right - edgeX,
+    )
+    const dy = distance(d.clientY, viewRect.top + edgeY, usableBottom - edgeY)
+    if (dx === 0 && dy === 0) return
+
+    const elapsed = Math.min(time - lastTime, 100) / 1000
+    useCameraStore
+      .getState()
+      .panBy(
+        -clamp(dx * 10, -2000, 2000) * elapsed,
+        -clamp(dy * 10, -2000, 2000) * elapsed,
+      )
+    updateSelection(d.clientX, d.clientY)
+    lastPanTimeRef.current = time
+    autoPanRef.current = requestAnimationFrame(autoPan)
+  }
 
   // the bar runs along the caret, with the knob off its start (top or left)
   // or end (bottom or right)
@@ -110,6 +189,8 @@ function Handle(props: HandleProps) {
       fixed: props.other.index,
       dx: centerX + (origin?.left ?? 0) - e.clientX,
       dy: centerY + (origin?.top ?? 0) - e.clientY,
+      clientX: e.clientX,
+      clientY: e.clientY,
     }
     e.currentTarget.setPointerCapture(e.pointerId)
     useEditMenuStore.getState().hide()
@@ -117,18 +198,22 @@ function Handle(props: HandleProps) {
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const d = drag.current
     if (!d || e.pointerId !== d.pointerId) return
-    const index = props.indexAtPoint(e.clientX + d.dx, e.clientY + d.dy)
-    // the selection keeps at least a character
-    if (index === null || index === d.fixed) return
-    useCursorStore
-      .getState()
-      .selectRange(Math.min(index, d.fixed), Math.max(index, d.fixed), false)
+    d.clientX = e.clientX
+    d.clientY = e.clientY
+    updateSelection(e.clientX, e.clientY)
+    if (autoPanRef.current === null) {
+      autoPanRef.current = requestAnimationFrame(autoPan)
+    }
   }
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerId !== drag.current?.pointerId) return
     drag.current = null
-    // its Cut/Copy menu, hidden while dragging
-    useEditMenuStore.getState().show()
+    if (autoPanRef.current !== null) {
+      cancelAnimationFrame(autoPanRef.current)
+      autoPanRef.current = null
+    }
+    lastPanTimeRef.current = null
+    useEditMenuStore.getState().openSelection()
     useTranslateStore.getState().translateSelection()
   }
 
