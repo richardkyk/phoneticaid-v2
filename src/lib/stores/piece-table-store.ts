@@ -55,8 +55,11 @@ export function insertAtCursor(text: string) {
   text = text.replace(/\r\n?/g, '\n')
   if (text.length === 0) return
 
+  const project = useProjectsStore.getState().getActiveProject()
+  if (!project.id) return
+
   const cursor = useCursorStore.getState()
-  const originalPt = useProjectsStore.getState().getActiveProject().pt
+  const originalPt = project.pt
   const pt = copy(originalPt)
   const before = cursor.getPosition()
 
@@ -80,8 +83,11 @@ export function insertAtCursor(text: string) {
 }
 
 export function deleteAtCursor(length: number) {
+  const project = useProjectsStore.getState().getActiveProject()
+  if (!project.id) return
+
   const cursor = useCursorStore.getState()
-  const originalPt = useProjectsStore.getState().getActiveProject().pt
+  const originalPt = project.pt
   const pt = copy(originalPt)
   const before = cursor.getPosition()
 

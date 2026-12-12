@@ -12,7 +12,6 @@ import {
   HiddenInput,
   handleEditorKeyDown,
   inputTouchedRecently,
-  moveIMEInputToCursor,
   onCaretTarget,
 } from './hidden-input'
 import {
@@ -140,7 +139,6 @@ export const Editor: React.FC<EditorProps> = (props) => {
     // the drag controls panning, so don't pan the caret into view
     useCursorStore.getState().setCursorByRowCol(row, col, false)
     useCursorStore.getState().setSelection(row, col, false)
-    moveIMEInputToCursor(inputRef)
   }, [])
 
   // pans while the pointer is dragged outside the editor, faster the further
@@ -247,7 +245,6 @@ export const Editor: React.FC<EditorProps> = (props) => {
     )
     useCursorStore.getState().resetSelection()
     useCursorStore.getState().setCursorByRowCol(row, col, false)
-    moveIMEInputToCursor(inputRef)
   }
 
   // closes the on-screen keyboard while a finger selects, so it doesn't
@@ -265,7 +262,7 @@ export const Editor: React.FC<EditorProps> = (props) => {
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     lastPointerTypeRef.current = e.pointerType
-    // a tap on a finger's selection toggles it (see touchGestures)
+    // a tap on a finger's selection toggles it (see touch-gestures.ts)
     const menuWasOpen = useEditMenuStore.getState().open
     useEditMenuStore.getState().hide()
     // while the settings drawer's open the pages can be panned and zoomed to
@@ -329,7 +326,7 @@ export const Editor: React.FC<EditorProps> = (props) => {
         return
       }
       // shortcuts are handled here, pastes follow the focus to the input
-      handleEditorKeyDown(e, inputRef)
+      handleEditorKeyDown(e)
     }
     // pastes that don't land in a text field (e.g. on the page background)
     const handlePaste = (e: ClipboardEvent) => {
@@ -374,7 +371,6 @@ export const Editor: React.FC<EditorProps> = (props) => {
       // the click after a finger selects (a double tap) would open the keyboard
       if (useCursorStore.getState().getSelection()) return
     }
-    moveIMEInputToCursor(inputRef)
     inputRef.current?.focus({ preventScroll: true })
     // a tap near the keyboard brings the caret up clear of it
     if (lastPointerTypeRef.current === 'touch') {

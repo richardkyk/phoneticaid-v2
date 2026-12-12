@@ -71,8 +71,4 @@ function DrawerTitle({
   )
 }
 
-export {
-  Drawer,
-  DrawerContent,
-  DrawerTitle,
-}
+export { Drawer, DrawerContent, DrawerTitle }

@@ -34,7 +34,7 @@ export const useEditMenuStore = create<EditMenuState>((set) => ({
 
 // iOS only shows its own Cut/Copy menu for selections in a real text field,
 // so this stands in for it on a finger's selection. (On the caret, the hidden
-// input gets iOS's own menu, see editor.tsx.)
+// input gets iOS's own menu, see hidden-input.tsx.)
 export function EditMenu() {
   const open = useEditMenuStore((state) => state.open)
   const touchSelection = useCursorStore((state) => state.touchSelection)

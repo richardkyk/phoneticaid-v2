@@ -37,18 +37,21 @@ async function loadTable() {
 // Adds readings to a project, dropping those of paragraphs it no longer has
 function saveReadings(projectId: string, found: ChosenReadings) {
   const { projects } = useProjectsStore.getState()
-  useProjectsStore.setState({
-    projects: projects.map((project) => {
-      if (project.id !== projectId) return project
-      const paragraphs = new Set(getText(project.pt).split('\n'))
-      const readings = Object.fromEntries(
-        Object.entries({ ...project.readings, ...found }).filter(([p]) =>
-          paragraphs.has(p),
-        ),
-      )
-      return { ...project, readings, lastUpdated: Date.now() }
-    }),
+  let changed = false
+  const next = projects.map((project) => {
+    if (project.id !== projectId) return project
+    const paragraphs = new Set(getText(project.pt).split('\n'))
+    const prev = project.readings ?? {}
+    const hasNew = Object.keys(found).length > 0
+    const hasStale = Object.keys(prev).some((p) => !paragraphs.has(p))
+    if (!hasNew && !hasStale) return project
+    changed = true
+    const readings = Object.fromEntries(
+      Object.entries({ ...prev, ...found }).filter(([p]) => paragraphs.has(p)),
+    )
+    return { ...project, readings, lastUpdated: Date.now() }
   })
+  if (changed) useProjectsStore.setState({ projects: next })
 }
 
 export const useReadingsStore = create<ReadingsState>()((set, get) => ({

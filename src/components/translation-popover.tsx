@@ -43,14 +43,6 @@ export function TranslationPopover(props: TranslationPopoverProps) {
     isLookedUp(state.lookUp, selection?.start.index, selection?.end.index),
   )
 
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') useTranslateStore.getState().dismiss()
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [])
-
   if (!enabled || !translation || !selection || lookedUp) return null
   if (
     selection.start.index !== translation.start ||
@@ -72,6 +64,14 @@ function OpenTranslationPopover(props: OpenTranslationPopoverProps) {
   )
   const camera = useCameraStore()
   const touchSelection = useCursorStore((state) => state.touchSelection)
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') useTranslateStore.getState().dismiss()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [])
 
   // beside the last selected character
   const style = popoverStyle(

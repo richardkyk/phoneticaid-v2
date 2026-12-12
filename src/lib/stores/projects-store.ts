@@ -169,6 +169,7 @@ export const useProjectsStore = create<MultiProjectState>()(
         let changed = false
         // projects whose parked undo history was for the text replaced
         const replaced: string[] = []
+        const removed: string[] = []
 
         for (const remote of synced) {
           const local = projects.find((p) => p.id === remote.id)
@@ -177,6 +178,7 @@ export const useProjectsStore = create<MultiProjectState>()(
             if (!local || local.lastUpdated > remote.updatedAt) continue
             projects = projects.filter((p) => p.id !== remote.id)
             deleted[remote.id] = remote.updatedAt
+            removed.push(remote.id)
             changed = true
             if (remote.id === get().activeId) activeDeleted = true
             continue
@@ -210,11 +212,9 @@ export const useProjectsStore = create<MultiProjectState>()(
         // only set when something came down: any change to the projects
         // schedules another sync, so setting every time would loop
         if (changed) set({ projects, deleted })
-        for (const remote of synced) {
-          if (remote.deleted) {
-            useHistoryStore.getState().forgetProject(remote.id)
-            useTranslateStore.getState().forgetProject(remote.id)
-          }
+        for (const id of removed) {
+          useHistoryStore.getState().forgetProject(id)
+          useTranslateStore.getState().forgetProject(id)
         }
         for (const id of replaced) useHistoryStore.getState().forgetProject(id)
 

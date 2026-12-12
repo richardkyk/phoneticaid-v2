@@ -5,7 +5,7 @@ import { getText } from '@/lib/piece-table'
 import { parseLexicon, useLexiconStore } from '@/lib/hsk'
 import { useCursorStore } from '@/lib/stores/cursor-store'
 import { useHistoryStore } from '@/lib/stores/history-store'
-import { insertAtCursor } from '@/lib/stores/piece-table-store'
+import { deleteAtCursor, insertAtCursor } from '@/lib/stores/piece-table-store'
 import { useProjectsStore } from '@/lib/stores/projects-store'
 import type { Project } from '@/lib/stores/projects-store'
 import { pickReading, useReadingsStore } from '@/lib/stores/readings-store'
@@ -13,6 +13,8 @@ import { defaultDocumentState } from '@/lib/stores/document-store'
 import { chooseReadings } from '@/lib/translate/functions'
 
 vi.mock('@/lib/translate/functions', () => ({ chooseReadings: vi.fn() }))
+
+beforeEach(() => vi.clearAllMocks())
 
 const projects = () => useProjectsStore.getState()
 const history = () => useHistoryStore.getState()
@@ -58,8 +60,11 @@ describe('getActiveProject', () => {
   it('ignores edits while no project is active', () => {
     reset()
     type('a')
+    deleteAtCursor(1)
     expect(projects().projects).toEqual([])
     expect(text()).toBe('')
+    expect(history().past).toEqual([])
+    expect(useCursorStore.getState().index).toBe(0)
   })
 })
 
@@ -154,7 +159,7 @@ describe('applySynced', () => {
         deleted: false,
         data: { title: 'b', text: 'remote', doc: {} },
       },
-    ] as never)
+    ])
     projects().setActiveProject('b')
     expect(text()).toBe('remote')
     history().undo()
@@ -181,20 +186,27 @@ describe('readings', () => {
       async () =>
         new Response(readFileSync('public/dict/readings.txt', 'utf8')),
     )
-    vi.mocked(chooseReadings).mockResolvedValue({
-      ok: true,
-      choices: { 1: 'děi' },
-    } as never)
+    try {
+      vi.mocked(chooseReadings).mockResolvedValue({
+        ok: true,
+        choices: { 1: 'děi' },
+        provider: 'openai',
+      })
 
-    await useReadingsStore.getState().check()
-    const active = projects().getActiveProject()
-    expect(active.readings).toEqual({
-      '他得走了。': { 1: 'děi' },
-      '我们是学生。': {},
-    })
-    expect(active.lastUpdated).toBeGreaterThan(1)
-    vi.unstubAllGlobals()
+      await useReadingsStore.getState().check()
+      const active = projects().getActiveProject()
+      expect(active.readings).toEqual({
+        '他得走了。': { 1: 'děi' },
+        '我们是学生。': {},
+      })
+      expect(active.lastUpdated).toBeGreaterThan(1)
+
+      // re-running check when every paragraph is already covered is a no-op
+      const checkedAt = active.lastUpdated
+      await useReadingsStore.getState().check()
+      expect(projects().getActiveProject().lastUpdated).toBe(checkedAt)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
-
-beforeEach(() => vi.clearAllMocks())

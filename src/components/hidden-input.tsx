@@ -152,7 +152,7 @@ export const onCaretTarget = (
   )
 }
 
-export const moveIMEInputToCursor = (
+const moveIMEInputToCursor = (
   inputEl: React.RefObject<HTMLTextAreaElement | null>,
 ) => {
   requestAnimationFrame(() => {
@@ -160,11 +160,7 @@ export const moveIMEInputToCursor = (
   })
 }
 
-export const handleEditorKeyDown = (
-  e: KeyboardEvent | React.KeyboardEvent,
-  inputRef: React.RefObject<HTMLTextAreaElement | null>,
-) => {
-  moveIMEInputToCursor(inputRef)
+export const handleEditorKeyDown = (e: KeyboardEvent | React.KeyboardEvent) => {
   useEditMenuStore.getState().hide()
   const cursor = useCursorStore.getState()
   const history = useHistoryStore.getState()
@@ -598,7 +594,7 @@ export const HiddenInput = (props: HiddenInputProps) => {
       wrap="off"
       className="fixed resize-none overflow-hidden whitespace-pre p-0 tracking-[44px] leading-[64px] data-[composing]:tracking-normal data-[composing]:leading-normal data-[composing]:whitespace-normal pointer-events-none pointer-coarse:focus:pointer-events-auto touch-none bg-white text-xl opacity-[0.02] text-transparent caret-transparent selection:bg-transparent outline-none data-[composing]:opacity-100 data-[composing]:text-black data-[composing]:caret-auto data-[composing]:shadow-[0_0_0_1px_rgba(0,0,0,0.1)]"
       rows={1}
-      onKeyDown={(e) => handleEditorKeyDown(e, props.ref)}
+      onKeyDown={(e) => handleEditorKeyDown(e)}
       onFocus={handleFocus}
       onBlur={handleBlur}
       onInput={handleInput}
