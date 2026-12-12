@@ -5,6 +5,11 @@
 
 @custom-variant dark (&:is(.dark *));
 
+html,
+body {
+  overscroll-behavior-y: none;
+}
+
 body {
   @apply m-0;
   -webkit-font-smoothing: antialiased;

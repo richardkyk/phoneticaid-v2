@@ -33,6 +33,7 @@ function Workspace() {
   const settingsOpen = useUiStore((state) => state.settingsOpen)
   const drawerOpen = useUiStore((state) => state.settingsDrawerOpen)
   const [snap, setSnap] = useState<number | string | null>(DRAWER_SNAPS[0])
+  const [drawerEl, setDrawerEl] = useState<HTMLDivElement | null>(null)
   // the drawer's only on narrow screens, and taps on the pages only close it
   // while it's open
   useEffect(() => {
@@ -46,6 +47,62 @@ function Workspace() {
     if (!drawerOpen) setSnap(DRAWER_SNAPS[0])
   }, [drawerOpen])
   const drawerExpanded = snap === DRAWER_SNAPS[1]
+  // Vaul disables its iOS scroll-lock when modal={false} / repositionInputs={false},
+  // so dragging inside the non-scrollable half-open drawer (or past scroll bounds)
+  // rubber-bands the entire Safari page. Block window touch scrolling on the drawer
+  // while leaving inner overflow-y-auto scrolling untouched.
+  useEffect(() => {
+    if (!drawerEl) return
+    let lastY = 0
+    let scroller: HTMLElement | null = null
+
+    const findScroller = (target: EventTarget | null) => {
+      let el = target instanceof HTMLElement ? target : null
+      while (el && el !== drawerEl) {
+        const overflowY = getComputedStyle(el).overflowY
+        if (
+          (overflowY === 'auto' || overflowY === 'scroll') &&
+          el.scrollHeight > el.clientHeight
+        ) {
+          return el
+        }
+        el = el.parentElement
+      }
+      return null
+    }
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return
+      lastY = e.touches[0].clientY
+      scroller = findScroller(e.target)
+    }
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return
+      const y = e.touches[0].clientY
+      const dy = y - lastY
+      lastY = y
+
+      if (!scroller) {
+        e.preventDefault()
+        return
+      }
+      const atTop = scroller.scrollTop <= 0
+      const atBottom =
+        scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1
+      if ((atTop && dy > 0) || (atBottom && dy < 0)) {
+        e.preventDefault()
+      }
+    }
+
+    drawerEl.addEventListener('touchstart', onTouchStart, { passive: true })
+    drawerEl.addEventListener('touchmove', onTouchMove, { passive: false })
+    return () => {
+      drawerEl.removeEventListener('touchstart', onTouchStart)
+      drawerEl.removeEventListener('touchmove', onTouchMove)
+    }
+  }, [drawerEl])
+
   // a pinch zooms the pages (see canvas.tsx), anywhere else (e.g. on the
   // drawer) it would zoom the whole app in Safari
   useEffect(() => {
@@ -90,6 +147,7 @@ function Workspace() {
             }}
           >
             <DrawerContent
+              ref={setDrawerEl}
               className="h-[78dvh] bg-sidebar data-[vaul-drawer-direction=bottom]:mt-0 data-[vaul-drawer-direction=bottom]:max-h-none print:hidden"
               onFocusCapture={(e) => {
                 if (
