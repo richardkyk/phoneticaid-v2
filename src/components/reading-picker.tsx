@@ -33,26 +33,33 @@ interface ReadingPickerProps {
 // from CC-CEDICT, to pick the one it has in this spot. A picked reading wins
 // over the others (see words.ts).
 export function ReadingPicker(props: ReadingPickerProps) {
-  const { document, layout, analysis } = props
   const index = useReadingsStore((state) => state.picking)
+  if (index === null) return null
+  return <OpenReadingPicker {...props} index={index} />
+}
+
+interface OpenReadingPickerProps extends ReadingPickerProps {
+  index: number
+}
+// only mounted while picking, so panning doesn't re-render it while it's closed
+function OpenReadingPicker(props: OpenReadingPickerProps) {
+  const { document, layout, analysis, index } = props
   const camera = useCameraStore()
   // re-rendered when a reading is picked
   useProjectsStore((state) => state.getActiveProject().pickedReadings)
   // characters with pinyin are all in words
-  const word =
-    index === null ? undefined : analysis.words[analysis.wordAt[index]]
-  const char = word && index !== null ? word.text[index - word.start] : ''
+  const word = analysis.words[analysis.wordAt[index]]
+  const char = word ? word.text[index - word.start] : ''
   const form = dictionaryForm(char)
   const shard = shardOf(form)
   const dictionary = useDictionaryStore((state) => state.shards[shard])
   const ref = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    if (index !== null) useDictionaryStore.getState().load(shard)
-  }, [index, shard])
+    useDictionaryStore.getState().load(shard)
+  }, [shard])
 
   useEffect(() => {
-    if (index === null) return
     const close = () => useReadingsStore.getState().setPicking(null)
     const handlePointerDown = (e: PointerEvent) => {
       if (ref.current?.contains(e.target as Node)) return
@@ -76,7 +83,7 @@ export function ReadingPicker(props: ReadingPickerProps) {
     }
   }, [index])
 
-  if (index === null || !char) return null
+  if (!char) return null
   const style = popoverStyle(document, layout, camera, index, WIDTH)
   if (!style) return null
 

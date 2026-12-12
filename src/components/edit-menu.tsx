@@ -10,6 +10,7 @@ import { useRevealStore } from '@/lib/stores/reveal-store'
 import { useUiStore } from '@/lib/stores/ui-store'
 import { getAnalysis } from '@/lib/words'
 import { getLayout } from '@/lib/layout'
+import type { Position } from '@/lib/layout'
 import { caretViewportRect } from '@/lib/popover'
 import { toDisplayScript } from '@/lib/script'
 
@@ -34,18 +35,26 @@ export const useEditMenuStore = create<EditMenuState>((set) => ({
 // input gets iOS's own menu, see editor.tsx.)
 export function EditMenu() {
   const open = useEditMenuStore((state) => state.open)
-  const document = useDocumentStore()
-  const camera = useCameraStore()
-  const project = useProjectsStore((state) => state.getActiveProject())
-  const pt = project.pt
-  const lexicon = useLexiconStore((state) => state.lexicon)
-  const dictionary = useUiStore((state) => state.dictionary)
   const touchSelection = useCursorStore((state) => state.touchSelection)
   useCursorStore((state) => state.selectionStart)
   useCursorStore((state) => state.selectionEnd)
   const selection = useCursorStore.getState().getSelection()
 
   if (!open || !touchSelection || !selection) return null
+  return <OpenEditMenu selection={selection} />
+}
+
+// only mounted while shown, so panning doesn't re-render it while it's closed
+function OpenEditMenu(props: {
+  selection: { start: Position; end: Position }
+}) {
+  const { selection } = props
+  const document = useDocumentStore()
+  const camera = useCameraStore()
+  const project = useProjectsStore((state) => state.getActiveProject())
+  const pt = project.pt
+  const lexicon = useLexiconStore((state) => state.lexicon)
+  const dictionary = useUiStore((state) => state.dictionary)
 
   const layout = getLayout(pt, document.columns)
   const start = caretViewportRect(document, layout, camera, selection.start)
@@ -158,11 +167,25 @@ function copy() {
 }
 
 function cut() {
+  const selection = useCursorStore.getState().getSelection()
+  const pt = useProjectsStore.getState().getActiveProject().pt
   const text = selectedText()
   useEditMenuStore.getState().hide()
   void writeClipboard(text).then((ok) => {
-    if (ok) usePieceTableStore.getState().deleteAtCursor(0)
-    else toast.error("Couldn't cut")
+    if (!ok) {
+      toast.error("Couldn't cut")
+      return
+    }
+    // only the text that was copied is cut, so a selection or edit made while
+    // the clipboard was written is left alone
+    const now = useCursorStore.getState().getSelection()
+    const unchanged =
+      !!selection &&
+      !!now &&
+      useProjectsStore.getState().getActiveProject().pt === pt &&
+      now.start.index === selection.start.index &&
+      now.end.index === selection.end.index
+    if (unchanged) usePieceTableStore.getState().deleteAtCursor(0)
   })
 }
 

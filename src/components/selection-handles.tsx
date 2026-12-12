@@ -21,14 +21,23 @@ interface SelectionHandlesProps {
 // Handles at either end of a finger's selection, dragged to move that end.
 // The selection is translated again once a handle is let go.
 export function SelectionHandles(props: SelectionHandlesProps) {
-  const document = useDocumentStore()
-  const camera = useCameraStore()
-  const pt = useProjectsStore((state) => state.getActiveProject().pt)
   const touchSelection = useCursorStore((state) => state.touchSelection)
   useCursorStore((state) => state.selectionStart)
   useCursorStore((state) => state.selectionEnd)
   const selection = useCursorStore.getState().getSelection()
   if (!touchSelection || !selection) return null
+  return <Handles selection={selection} indexAtPoint={props.indexAtPoint} />
+}
+
+interface HandlesProps extends SelectionHandlesProps {
+  selection: { start: Position; end: Position }
+}
+// only mounted while shown, so panning doesn't re-render it while it's hidden
+function Handles(props: HandlesProps) {
+  const { selection } = props
+  const document = useDocumentStore()
+  const camera = useCameraStore()
+  const pt = useProjectsStore((state) => state.getActiveProject().pt)
 
   const layout = getLayout(pt, document.columns)
   const vertical = isVertical(document.writingMode)

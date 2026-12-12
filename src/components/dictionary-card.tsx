@@ -14,7 +14,7 @@ import {
   shardOf,
   useDictionaryStore,
 } from '@/lib/dictionary'
-import type { TextAnalysis } from '@/lib/words'
+import type { TextAnalysis, Word } from '@/lib/words'
 import { toDisplayScript } from '@/lib/script'
 
 const WIDTH = 280
@@ -87,7 +87,6 @@ interface DictionaryCardProps {
 export function DictionaryCard(props: DictionaryCardProps) {
   const { document, layout, analysis } = props
   const enabled = useUiStore((state) => state.dictionary)
-  const camera = useCameraStore()
   const selecting = useCursorStore(
     (state) =>
       !!state.selectionStart &&
@@ -99,16 +98,33 @@ export function DictionaryCard(props: DictionaryCardProps) {
   const hoveredWord = useCardWord(analysis)
   const lookedUp = useLookedUpWord(analysis)
   const word = lookedUp ?? (selecting ? undefined : hoveredWord)
-  const showing = enabled && !picking && !!word
-  const form = word ? dictionaryForm(word.text) : ''
-  const shard = word ? shardOf(form) : -1
+  if (!enabled || picking || !word) return null
+  return (
+    <OpenDictionaryCard
+      document={document}
+      layout={layout}
+      analysis={analysis}
+      word={word}
+      lookedUp={!!lookedUp}
+    />
+  )
+}
+
+interface OpenDictionaryCardProps extends DictionaryCardProps {
+  word: Word
+  lookedUp: boolean
+}
+// only mounted while shown, so panning doesn't re-render it while it's hidden
+function OpenDictionaryCard(props: OpenDictionaryCardProps) {
+  const { document, layout, analysis, word, lookedUp } = props
+  const camera = useCameraStore()
+  const form = dictionaryForm(word.text)
+  const shard = shardOf(form)
   const dictionary = useDictionaryStore((state) => state.shards[shard])
 
   useEffect(() => {
-    if (showing) useDictionaryStore.getState().load(shard)
-  }, [showing, shard])
-
-  if (!showing) return null
+    useDictionaryStore.getState().load(shard)
+  }, [shard])
 
   const style = lookedUp
     ? popoverStyle(document, layout, camera, word.end - 1, WIDTH, TOUCH_GAP)

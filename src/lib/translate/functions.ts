@@ -3,8 +3,10 @@ import z from 'zod'
 import { providerIds } from './providers'
 import type { ProviderId } from './providers'
 
+// requests are open to signed-out use, so they're kept to what a selection
+// or a batch of readings could need
 const TranslateSchema = z.object({
-  text: z.string(),
+  text: z.string().max(10_000),
   provider: z.enum(['auto', ...providerIds]),
 })
 
@@ -54,14 +56,23 @@ export const translate = createServerFn({ method: 'POST' })
 
 const ChooseReadingsSchema = z.object({
   // the text with each asked about character numbered (得[1])
-  text: z.string(),
-  questions: z.array(
-    z.object({
-      n: z.number(),
-      char: z.string(),
-      options: z.array(z.object({ pinyin: z.string(), gloss: z.string() })),
-    }),
-  ),
+  text: z.string().max(20_000),
+  questions: z
+    .array(
+      z.object({
+        n: z.number(),
+        char: z.string().max(2),
+        options: z
+          .array(
+            z.object({
+              pinyin: z.string().max(100),
+              gloss: z.string().max(500),
+            }),
+          )
+          .max(20),
+      }),
+    )
+    .max(500),
   provider: z.enum(['auto', ...providerIds]),
 })
 

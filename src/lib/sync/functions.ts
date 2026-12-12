@@ -51,6 +51,8 @@ type SyncResult =
 // the biggest change sent to other tabs over their websocket, well under
 // Cloudflare's limit; past it they're told to sync instead
 const MAX_MESSAGE = 512 * 1024
+// ms of changes before the cursor fetched again on each sync
+const CURSOR_OVERLAP = 60_000
 
 interface ProjectRow {
   id: string
@@ -112,8 +114,9 @@ export const sync = createServerFn({ method: 'POST' })
       )
     }
 
-    // >= rather than >, as another request may have written in the same
-    // millisecond as the last cursor; getting a project twice is harmless
+    // a minute back from the last cursor, as a request that took its time
+    // stamp before the last one's may commit after it; getting a project
+    // twice is harmless
     const results = await db.batch<any>([
       ...writes,
       db
@@ -121,7 +124,7 @@ export const sync = createServerFn({ method: 'POST' })
           `select id, updated_at, deleted, data, synced_at from project
            where user_id = ?1 and synced_at >= ?2`,
         )
-        .bind(userId, data.since),
+        .bind(userId, Math.max(data.since - CURSOR_OVERLAP, 0)),
       db
         .prepare(`select updated_at, data from settings where user_id = ?1`)
         .bind(userId),

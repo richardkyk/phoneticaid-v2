@@ -4,6 +4,7 @@ import { useCameraStore } from '@/lib/stores/camera-store'
 import { useCursorStore } from '@/lib/stores/cursor-store'
 import { useRevealStore } from '@/lib/stores/reveal-store'
 import { useTranslateStore } from '@/lib/stores/translate-store'
+import type { Translation } from '@/lib/stores/translate-store'
 import type { DocumentStore } from '@/lib/stores/document-store'
 import type { Layout } from '@/lib/layout'
 import { popoverStyle } from '@/lib/popover'
@@ -27,7 +28,6 @@ interface TranslationPopoverProps {
 // follows the text as the canvas is panned or zoomed and closes when the
 // selection changes.
 export function TranslationPopover(props: TranslationPopoverProps) {
-  const { document, layout, analysis } = props
   const enabled = useTranslateStore((state) => state.translate)
   const translation = useTranslateStore((state) =>
     state.current
@@ -36,15 +36,10 @@ export function TranslationPopover(props: TranslationPopoverProps) {
           .find((t) => t.id === state.current)
       : undefined,
   )
-  const pending = useTranslateStore(
-    (state) => !!translation && state.pending.includes(translation.id),
-  )
-  const camera = useCameraStore()
   // only shown while its text is still selected
   useCursorStore((state) => state.selectionStart)
   useCursorStore((state) => state.selectionEnd)
   const selection = useCursorStore.getState().getSelection()
-  const touchSelection = useCursorStore((state) => state.touchSelection)
   // its word's dictionary card is shown there instead
   const lookedUp = useRevealStore((state) =>
     isLookedUp(state.lookUp, selection?.start.index, selection?.end.index),
@@ -65,6 +60,20 @@ export function TranslationPopover(props: TranslationPopoverProps) {
   ) {
     return null
   }
+  return <OpenTranslationPopover {...props} translation={translation} />
+}
+
+interface OpenTranslationPopoverProps extends TranslationPopoverProps {
+  translation: Translation
+}
+// only mounted while shown, so panning doesn't re-render it while it's hidden
+function OpenTranslationPopover(props: OpenTranslationPopoverProps) {
+  const { document, layout, analysis, translation } = props
+  const pending = useTranslateStore((state) =>
+    state.pending.includes(translation.id),
+  )
+  const camera = useCameraStore()
+  const touchSelection = useCursorStore((state) => state.touchSelection)
 
   // beside the last selected character
   const style = popoverStyle(

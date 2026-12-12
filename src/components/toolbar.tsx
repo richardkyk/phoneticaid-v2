@@ -23,6 +23,7 @@ import { getDisplayText, scripts } from '@/lib/script'
 import { isVertical, writingModes } from '@/lib/geometry'
 import { Page } from './page'
 import { createRoot } from 'react-dom/client'
+import type { Root } from 'react-dom/client'
 import { Label } from './ui/label'
 import { HoldButton } from './hold-button'
 import { flushSync } from 'react-dom'
@@ -230,6 +231,9 @@ function Disabled({ disabled, children }: DisabledProps) {
   )
 }
 
+// the pages being printed, unmounted before the next print replaces them
+let printRoot: Root | null = null
+
 interface PrintButtonProps {
   className?: string
 }
@@ -240,6 +244,8 @@ function PrintButton(props: PrintButtonProps) {
   const handlePrint = () => {
     // left in place after printing, as iOS reports the print finished before
     // it has used the pages, so it's replaced on the next print instead
+    printRoot?.unmount()
+    printRoot = null
     document.getElementById('print-root')?.remove()
     const container = document.createElement('div')
     container.id = 'print-root'
@@ -263,8 +269,10 @@ function PrintButton(props: PrintButtonProps) {
       pages.push(layout.rows.slice(i, i + linesPerPage))
     }
 
+    const root = createRoot(container)
+    printRoot = root
     flushSync(() =>
-      createRoot(container).render(
+      root.render(
         <>
           {pages.map((p, i) => (
             <Page
