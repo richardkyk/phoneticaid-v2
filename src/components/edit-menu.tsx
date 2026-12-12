@@ -26,6 +26,8 @@ import {
   computeEditMenuPosition,
   selectionViewportBounds,
 } from '@/lib/edit-menu-layout'
+import { MOBILE_HEADER_HEIGHT } from '@/lib/mobile-chrome'
+import { useIsMobile } from '@/hooks/use-mobile'
 import { isLookedUp } from './dictionary-card'
 import { selectableIndexAtCaret, selectWordAtCaret } from './touch-gestures'
 
@@ -99,6 +101,8 @@ function OpenEditMenu(props: OpenEditMenuProps) {
   const pt = project.pt
   const lexicon = useLexiconStore((state) => state.lexicon)
   const dictionary = useUiStore((state) => state.dictionary)
+  const narrow = useIsMobile()
+  const mobileChromeHidden = useUiStore((state) => state.mobileChromeHidden)
   const cursorIndex = useCursorStore((state) => state.index)
   const cursorVirtual = useCursorStore((state) => state.virtual)
   const cursorAffinity = useCursorStore((state) => state.affinity)
@@ -266,6 +270,7 @@ function OpenEditMenu(props: OpenEditMenuProps) {
   )
 
   const clearance = mode === 'selection' ? SELECTION_CLEARANCE : CARET_CLEARANCE
+  const topInset = narrow && !mobileChromeHidden ? MOBILE_HEADER_HEIGHT : 0
   const pos = computeEditMenuPosition({
     target,
     viewport: camera.viewport,
@@ -275,6 +280,7 @@ function OpenEditMenu(props: OpenEditMenuProps) {
     clearanceAbove: clearance,
     clearanceBelow: clearance,
     popoverAbove,
+    topInset,
   })
 
   return (

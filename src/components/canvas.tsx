@@ -1,6 +1,9 @@
 import { useLayoutEffect } from 'react'
+import { INITIAL_CHROME_STATE, stepMobileChrome } from '@/lib/mobile-chrome'
+import type { ChromeScrollState } from '@/lib/mobile-chrome'
 import { useCameraStore } from '@/lib/stores/camera-store'
 import { useCursorStore } from '@/lib/stores/cursor-store'
+import { useUiStore } from '@/lib/stores/ui-store'
 import { clamp } from '@/lib/utils'
 
 // ms the camera has to be still before the pages are redrawn sharp at the new zoom
@@ -195,6 +198,21 @@ export function useCanvas(
     // anywhere, pans (left dragging on the pages with a mouse or pen selects
     // text instead, as does a finger after a long press, see editor.tsx)
     let pan: { pointerId: number; x: number; y: number } | null = null
+    let chromeState: ChromeScrollState = INITIAL_CHROME_STATE
+    const revealChrome = () => {
+      chromeState = INITIAL_CHROME_STATE
+      useUiStore.getState().setMobileChromeHidden(false)
+    }
+    const unsubscribeCursor = useCursorStore.subscribe((state, prev) => {
+      if (state.focused && !prev.focused) revealChrome()
+    })
+    const unsubscribeUi = useUiStore.subscribe((state, prev) => {
+      if (state.settingsDrawerOpen && !prev.settingsDrawerOpen) {
+        revealChrome()
+      } else if (!state.mobileChromeHidden && prev.mobileChromeHidden) {
+        chromeState = INITIAL_CHROME_STATE
+      }
+    })
     const handlePointerDown = (e: PointerEvent) => {
       const onPage = (e.target as HTMLElement).closest('[data-page]')
       const touch = e.pointerType === 'touch'
@@ -212,8 +230,22 @@ export function useCanvas(
     }
     const handlePointerMove = (e: PointerEvent) => {
       if (e.pointerId !== pan?.pointerId) return
+      const dx = e.clientX - pan.x
+      const dy = e.clientY - pan.y
       if (!('selecting' in viewportEl.dataset)) {
-        camera().panBy(e.clientX - pan.x, e.clientY - pan.y)
+        camera().panBy(dx, dy)
+        if (e.pointerType === 'touch') {
+          const lockedVisible =
+            useCursorStore.getState().focused ||
+            useUiStore.getState().settingsDrawerOpen
+          chromeState = stepMobileChrome(
+            chromeState,
+            dy,
+            camera().y,
+            lockedVisible,
+          )
+          useUiStore.getState().setMobileChromeHidden(chromeState.hidden)
+        }
       }
       pan.x = e.clientX
       pan.y = e.clientY
@@ -268,6 +300,9 @@ export function useCanvas(
     document.addEventListener('visibilitychange', releaseControl)
     return () => {
       unsubscribe()
+      unsubscribeCursor()
+      unsubscribeUi()
+      useUiStore.getState().setMobileChromeHidden(false)
       resizeObserver.disconnect()
       vv?.removeEventListener('resize', handleKeyboard)
       vv?.removeEventListener('scroll', handleKeyboard)

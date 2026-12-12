@@ -113,6 +113,33 @@ describe('computeMagnifierPosition', () => {
     )
     expect(tinyViewport.left).toBe(EDGE_MARGIN)
   })
+
+  it('respects topInset for a visible floating mobile header and reclaims space when hidden', () => {
+    // fingerY = 140 -> preferredAbove = 140 - 58 - 64 = 18.
+    // Without topInset, 18 >= EDGE_MARGIN (10), so loupe stays above.
+    const hiddenChrome = computeMagnifierPosition(
+      baseLayoutInput({ fingerY: 140, topInset: 0 }),
+    )
+    expect(hiddenChrome.top).toBe(18)
+
+    // With topInset = 48 -> minTop = 58 > 18, and 58 + 64 = 122 > 140 - 24 (116),
+    // so loupe flips below the finger instead of sliding under the header.
+    const visibleChrome = computeMagnifierPosition(
+      baseLayoutInput({ fingerY: 140, topInset: 48 }),
+    )
+    expect(visibleChrome.top).toBe(140 + FINGER_OFFSET_Y)
+
+    // When keyboard prevents flipping below, top clamps at EDGE_MARGIN + topInset.
+    const cramped = computeMagnifierPosition(
+      baseLayoutInput({
+        fingerY: 140,
+        viewport: { width: 390, height: 240 },
+        keyboardHeight: 40,
+        topInset: 48,
+      }),
+    )
+    expect(cramped.top).toBe(EDGE_MARGIN + 48)
+  })
 })
 
 describe('loupeDimensions', () => {

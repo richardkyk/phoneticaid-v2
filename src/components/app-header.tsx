@@ -10,22 +10,34 @@ import {
 } from './ui/dropdown-menu'
 import { useState } from 'react'
 import { Button } from './ui/button'
-import { PencilIcon } from 'lucide-react'
-import { useProjectsStore } from '@/lib/stores/projects-store'
-import { useUiStore } from '@/lib/stores/ui-store'
 import {
   CheckIcon,
   ChevronsUpDownIcon,
+  EyeIcon,
+  EyeOffIcon,
   LayoutGridIcon,
   PanelRightIcon,
+  PencilIcon,
   PlusIcon,
+  RedoIcon,
+  UndoIcon,
 } from 'lucide-react'
+import { useDocumentStore } from '@/lib/stores/document-store'
+import { useHistoryStore } from '@/lib/stores/history-store'
+import { useProjectsStore } from '@/lib/stores/projects-store'
+import { useRevealStore } from '@/lib/stores/reveal-store'
+import { useUiStore } from '@/lib/stores/ui-store'
 import { cn } from '@/lib/utils'
 import { useIsMobile } from '@/hooks/use-mobile'
 
 export function AppHeader() {
-  return (
-    <header className="relative z-20 flex h-12 shrink-0 items-center gap-2 border-b bg-background px-4">
+  const narrow = useIsMobile()
+  const mobileChromeHidden = useUiStore((state) => state.mobileChromeHidden)
+  const [editingTitle, setEditingTitle] = useState(false)
+  const hidden = narrow && mobileChromeHidden && !editingTitle
+
+  const content = (
+    <>
       {/* the title gives way on narrow screens */}
       <div className="flex min-w-0 flex-1 items-center gap-1">
         <Button variant="ghost" size="icon-sm" asChild title="All projects">
@@ -37,14 +49,116 @@ export function AppHeader() {
           orientation="vertical"
           className="mx-1 data-[orientation=vertical]:h-4"
         />
-        <EditableTitle />
+        <EditableTitle
+          narrow={narrow}
+          isEditing={editingTitle}
+          setIsEditing={(next) => {
+            if (next) useUiStore.getState().setMobileChromeHidden(false)
+            setEditingTitle(next)
+          }}
+        />
         <ProjectSwitcher />
       </div>
       {/* undo, redo, printing and the account are in the settings panel */}
       <div className="ml-auto flex shrink-0 items-center gap-1">
+        {narrow && <MobileQuickActions />}
         <SettingsToggle />
       </div>
+    </>
+  )
+
+  if (narrow) {
+    return (
+      <header
+        aria-hidden={hidden || undefined}
+        inert={hidden || undefined}
+        className={cn(
+          'fixed inset-x-0 top-0 z-30 border-b bg-background/92 pt-[env(safe-area-inset-top)] backdrop-blur-md transition-transform duration-200 ease-out',
+          hidden ? '-translate-y-full pointer-events-none' : 'translate-y-0',
+        )}
+      >
+        <div className="flex h-12 items-center gap-1.5 px-3">{content}</div>
+      </header>
+    )
+  }
+
+  return (
+    <header className="relative z-20 flex h-12 shrink-0 items-center gap-2 border-b bg-background px-4">
+      {content}
     </header>
+  )
+}
+
+function MobileQuickActions() {
+  const pastLength = useHistoryStore((state) => state.past.length)
+  const futureLength = useHistoryStore((state) => state.future.length)
+  const showPinyin = useDocumentStore((state) => state.showPinyin)
+  const pinyinMode = useDocumentStore((state) => state.pinyinMode)
+  const peeking = useRevealStore((state) => state.peeking)
+
+  const hskHiding = showPinyin && pinyinMode !== 'all'
+  const keepFocus = (e: React.SyntheticEvent) => e.preventDefault()
+
+  const togglePinyin = () => {
+    if (hskHiding) {
+      useRevealStore.getState().setPeeking(!peeking)
+    } else {
+      useDocumentStore
+        .getState()
+        .setDocumentAttribute({ showPinyin: !showPinyin })
+    }
+  }
+
+  const pinyinTitle = hskHiding
+    ? peeking
+      ? 'Hide hidden pinyin'
+      : 'Peek all pinyin'
+    : showPinyin
+      ? 'Hide pinyin'
+      : 'Show pinyin'
+
+  const pinyinActive = hskHiding ? peeking : showPinyin
+
+  return (
+    <>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        title="Undo"
+        aria-label="Undo"
+        disabled={pastLength === 0}
+        onPointerDown={keepFocus}
+        onMouseDown={keepFocus}
+        onClick={() => useHistoryStore.getState().undo()}
+      >
+        <UndoIcon />
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        title="Redo"
+        aria-label="Redo"
+        disabled={futureLength === 0}
+        onPointerDown={keepFocus}
+        onMouseDown={keepFocus}
+        onClick={() => useHistoryStore.getState().redo()}
+      >
+        <RedoIcon />
+      </Button>
+      <Button
+        variant={hskHiding && peeking ? 'secondary' : 'ghost'}
+        size="icon-sm"
+        title={pinyinTitle}
+        aria-label={pinyinTitle}
+        aria-pressed={pinyinActive}
+        className={cn('shadow-none', hskHiding && peeking && 'text-sky-700')}
+        onPointerDown={keepFocus}
+        onMouseDown={keepFocus}
+        onClick={togglePinyin}
+      >
+        {pinyinActive ? <EyeIcon /> : <EyeOffIcon />}
+      </Button>
+    </>
   )
 }
 
@@ -135,9 +249,17 @@ function SettingsToggle() {
   )
 }
 
-function EditableTitle() {
-  const [isEditing, setIsEditing] = useState(false)
+interface EditableTitleProps {
+  narrow: boolean
+  isEditing: boolean
+  setIsEditing: (editing: boolean) => void
+}
 
+function EditableTitle({
+  narrow,
+  isEditing,
+  setIsEditing,
+}: EditableTitleProps) {
   const activeProject = useProjectsStore((state) => state.getActiveProject())
   const setActiveProjectAttribute = useProjectsStore(
     (state) => state.setActiveProjectAttribute,
@@ -149,12 +271,18 @@ function EditableTitle() {
       autoFocus
       value={activeProject.title}
       onChange={(e) => setActiveProjectAttribute({ title: e.target.value })}
-      className="min-w-0 max-w-[180px] flex-1 border px-2 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+      className={cn(
+        'min-w-0 flex-1 border px-2 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none',
+        narrow ? 'max-w-[140px]' : 'max-w-[180px]',
+      )}
       onBlur={() => setIsEditing(false)}
     />
   ) : (
     <Button
-      className="min-w-0 shrink has-[>svg]:px-2"
+      className={cn(
+        'min-w-0 shrink has-[>svg]:px-2',
+        narrow && 'max-w-[140px]',
+      )}
       onClick={() => setIsEditing(true)}
       variant="ghost"
       size="sm"

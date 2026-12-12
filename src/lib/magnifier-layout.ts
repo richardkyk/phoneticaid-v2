@@ -30,6 +30,7 @@ export interface MagnifierLayoutInput {
   keyboardHeight: number
   loupeWidth: number
   loupeHeight: number
+  topInset?: number
 }
 
 export interface MagnifierLayout {
@@ -61,22 +62,24 @@ export function computeMagnifierPosition(
     keyboardHeight,
     loupeWidth,
     loupeHeight,
+    topInset = 0,
   } = input
 
+  const minTop = EDGE_MARGIN + topInset
   const usableBottom = Math.max(0, viewport.height - keyboardHeight)
-  const maxTop = Math.max(EDGE_MARGIN, usableBottom - loupeHeight - EDGE_MARGIN)
+  const maxTop = Math.max(minTop, usableBottom - loupeHeight - EDGE_MARGIN)
   const preferredAbove = fingerY - FINGER_OFFSET_Y - loupeHeight
   const preferredBelow = fingerY + FINGER_OFFSET_Y
   let top: number
-  if (preferredAbove >= EDGE_MARGIN) {
-    top = clamp(preferredAbove, EDGE_MARGIN, maxTop)
+  if (preferredAbove >= minTop) {
+    top = clamp(preferredAbove, minTop, maxTop)
   } else if (
-    EDGE_MARGIN + loupeHeight > fingerY - FINGER_CLEARANCE &&
+    minTop + loupeHeight > fingerY - FINGER_CLEARANCE &&
     preferredBelow + loupeHeight <= usableBottom - EDGE_MARGIN
   ) {
     top = preferredBelow
   } else {
-    top = clamp(preferredAbove, EDGE_MARGIN, maxTop)
+    top = clamp(preferredAbove, minTop, maxTop)
   }
 
   const maxLeft = Math.max(

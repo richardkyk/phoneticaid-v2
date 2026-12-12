@@ -25,6 +25,7 @@ export interface EditMenuLayoutInput {
   clearanceAbove: number
   clearanceBelow: number
   popoverAbove: boolean
+  topInset?: number
 }
 
 export interface EditMenuLayout {
@@ -53,14 +54,16 @@ export function computeEditMenuPosition(
     clearanceAbove,
     clearanceBelow,
     popoverAbove,
+    topInset = 0,
   } = input
 
+  const minTop = EDGE_MARGIN + topInset
   const usableBottom = Math.max(0, viewport.height - keyboardHeight)
-  const fitsAbove = target.top - clearanceAbove - menuHeight >= EDGE_MARGIN
+  const fitsAbove = target.top - clearanceAbove - menuHeight >= minTop
   const fitsBelow =
     target.bottom + clearanceBelow + menuHeight <= usableBottom - EDGE_MARGIN
 
-  const maxTop = Math.max(EDGE_MARGIN, usableBottom - menuHeight - EDGE_MARGIN)
+  const maxTop = Math.max(minTop, usableBottom - menuHeight - EDGE_MARGIN)
 
   let placement: 'above' | 'below'
   let top: number
@@ -79,7 +82,7 @@ export function computeEditMenuPosition(
       placement === 'above'
         ? target.top - clearanceAbove - menuHeight
         : target.bottom + clearanceBelow
-    top = clamp(preferred, EDGE_MARGIN, maxTop)
+    top = clamp(preferred, minTop, maxTop)
   }
 
   const targetCenterX = (target.left + target.right) / 2

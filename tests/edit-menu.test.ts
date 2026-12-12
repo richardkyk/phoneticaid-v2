@@ -178,6 +178,40 @@ describe('computeEditMenuPosition', () => {
     expect(300 - (caret.top + 40)).toBe(14)
     expect(300 - (selection.top + 40)).toBe(32)
   })
+
+  it('respects topInset for a visible floating mobile header and reclaims space when hidden', () => {
+    // Target at top=100: above position = 100 - 32 - 40 = 28.
+    // Without topInset (chrome hidden), 28 >= 8 so it places above.
+    const withoutInset = computeEditMenuPosition(
+      baseInput({
+        target: { left: 160, right: 230, top: 100, bottom: 140 },
+        topInset: 0,
+      }),
+    )
+    expect(withoutInset.placement).toBe('above')
+    expect(withoutInset.top).toBe(28)
+
+    // With topInset=48 (floating header visible), minTop = 56 > 28, so it flips below.
+    const withInset = computeEditMenuPosition(
+      baseInput({
+        target: { left: 160, right: 230, top: 100, bottom: 140 },
+        topInset: 48,
+      }),
+    )
+    expect(withInset.placement).toBe('below')
+    expect(withInset.top).toBe(140 + 32)
+
+    // When neither side fits (large selection + keyboard), top clamps to EDGE_MARGIN + topInset.
+    const clamped = computeEditMenuPosition(
+      baseInput({
+        target: { left: 20, right: 370, top: 20, bottom: 480 },
+        viewport: { width: 390, height: 844 },
+        keyboardHeight: 340,
+        topInset: 48,
+      }),
+    )
+    expect(clamped.top).toBeGreaterThanOrEqual(8 + 48)
+  })
 })
 
 function pieceTable(text: string): PieceTable {

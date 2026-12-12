@@ -7,7 +7,9 @@ import { useProjectsStore } from '@/lib/stores/projects-store'
 import { useUiStore } from '@/lib/stores/ui-store'
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { useIsMobile } from '@/hooks/use-mobile'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
+
+const DRAWER_SNAPS: Array<number | string> = [0.42, 0.78]
 
 // A project's workspace
 export const Route = createFileRoute('/projects/$projectId')({
@@ -27,11 +29,21 @@ function Workspace() {
   const narrow = useIsMobile()
   const settingsOpen = useUiStore((state) => state.settingsOpen)
   const drawerOpen = useUiStore((state) => state.settingsDrawerOpen)
+  const [snap, setSnap] = useState<number | string | null>(DRAWER_SNAPS[0])
   // the drawer's only on narrow screens, and taps on the pages only close it
   // while it's open
   useEffect(() => {
-    if (!narrow) useUiStore.getState().setSettingsDrawerOpen(false)
+    if (!narrow) {
+      const ui = useUiStore.getState()
+      ui.setSettingsDrawerOpen(false)
+      ui.setMobileChromeHidden(false)
+    }
   }, [narrow])
+  useEffect(() => {
+    if (!drawerOpen) setSnap(DRAWER_SNAPS[0])
+  }, [drawerOpen])
+  const drawerOffscreenPct =
+    typeof snap === 'number' ? Math.round((1 - snap) * 100) : 58
   // a pinch zooms the pages (see canvas.tsx), anywhere else (e.g. on the
   // drawer) it would zoom the whole app in Safari
   useEffect(() => {
@@ -64,13 +76,30 @@ function Workspace() {
             modal={false}
             // the page is already fixed, so its body needn't be on Safari
             noBodyStyles
+            // avoid Vaul shrinking an h-dvh snap drawer when a settings input focuses
+            repositionInputs={false}
+            snapPoints={DRAWER_SNAPS}
+            activeSnapPoint={snap}
+            setActiveSnapPoint={setSnap}
             open={drawerOpen}
-            onOpenChange={(open) =>
+            onOpenChange={(open) => {
+              if (!open) setSnap(DRAWER_SNAPS[0])
               useUiStore.getState().setSettingsDrawerOpen(open)
-            }
+            }}
           >
             <DrawerContent
-              className="h-[60dvh] print:hidden"
+              className="h-dvh data-[vaul-drawer-direction=bottom]:mt-0 data-[vaul-drawer-direction=bottom]:max-h-none print:hidden"
+              style={{
+                paddingBottom: `calc(${drawerOffscreenPct}dvh + env(safe-area-inset-bottom))`,
+              }}
+              onFocusCapture={(e) => {
+                if (
+                  e.target instanceof HTMLInputElement &&
+                  snap === DRAWER_SNAPS[0]
+                ) {
+                  setSnap(DRAWER_SNAPS[1])
+                }
+              }}
               aria-describedby={undefined}
             >
               <DrawerTitle className="sr-only">Settings</DrawerTitle>

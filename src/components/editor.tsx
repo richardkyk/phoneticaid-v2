@@ -499,6 +499,7 @@ export const Editor: React.FC<EditorProps> = (props) => {
       if (!(e.target as HTMLElement).closest('[data-page]')) {
         closeKeyboard()
         useEditMenuStore.getState().hide()
+        useUiStore.getState().setMobileChromeHidden(false)
         return
       }
       if (keepKeyboardClosedRef.current) {

@@ -37,12 +37,25 @@ export function useHiddenPinyin(
   return hiddenCache.hidden
 }
 
-// Shows all hidden pinyin while Alt (Option) is held
+// Shows all hidden pinyin while Alt (Option) is held without clearing a
+// mobile header peek toggle on unrelated keystrokes or window blur.
 export function usePeekKey() {
   useEffect(() => {
-    const { setPeeking } = useRevealStore.getState()
-    const handleKey = (e: KeyboardEvent) => setPeeking(e.altKey)
-    const stopPeeking = () => setPeeking(false)
+    let altPeeking = false
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.altKey) {
+        altPeeking = true
+        useRevealStore.getState().setPeeking(true)
+      } else if (altPeeking) {
+        altPeeking = false
+        useRevealStore.getState().setPeeking(false)
+      }
+    }
+    const stopPeeking = () => {
+      if (!altPeeking) return
+      altPeeking = false
+      useRevealStore.getState().setPeeking(false)
+    }
     window.addEventListener('keydown', handleKey)
     window.addEventListener('keyup', handleKey)
     window.addEventListener('blur', stopPeeking)

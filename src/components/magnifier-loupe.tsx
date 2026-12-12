@@ -18,6 +18,9 @@ import { useDocumentStore } from '@/lib/stores/document-store'
 import type { DocumentStore } from '@/lib/stores/document-store'
 import { useProjectsStore } from '@/lib/stores/projects-store'
 import { useRevealStore } from '@/lib/stores/reveal-store'
+import { useUiStore } from '@/lib/stores/ui-store'
+import { MOBILE_HEADER_HEIGHT } from '@/lib/mobile-chrome'
+import { useIsMobile } from '@/hooks/use-mobile'
 import { cn } from '@/lib/utils'
 import { getAnalysis } from '@/lib/words'
 import { getHighlightSpans } from './grid'
@@ -64,6 +67,8 @@ function OpenMagnifierLoupe({ target }: OpenMagnifierLoupeProps) {
   const lexicon = useLexiconStore((state) => state.lexicon)
   const selection = useSelection()
   const peeking = useRevealStore((state) => state.peeking)
+  const narrow = useIsMobile()
+  const mobileChromeHidden = useUiStore((state) => state.mobileChromeHidden)
   useScriptStore((state) => state.converters[document.script])
 
   const layout = getLayout(project.pt, document.columns)
@@ -78,6 +83,7 @@ function OpenMagnifierLoupe({ target }: OpenMagnifierLoupeProps) {
 
   const vertical = isVertical(document.writingMode)
   const loupeSize = loupeDimensions(document.writingMode)
+  const topInset = narrow && !mobileChromeHidden ? MOBILE_HEADER_HEIGHT : 0
   const pos = computeMagnifierPosition({
     fingerX: target.x,
     fingerY: target.y,
@@ -85,6 +91,7 @@ function OpenMagnifierLoupe({ target }: OpenMagnifierLoupeProps) {
     keyboardHeight: camera.keyboardHeight,
     loupeWidth: loupeSize.width,
     loupeHeight: loupeSize.height,
+    topInset,
   })
   const { scale, tx, ty, caretWorld } = computeMagnifierTransform(
     document,
