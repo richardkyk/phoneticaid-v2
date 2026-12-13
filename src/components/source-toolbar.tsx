@@ -1,7 +1,14 @@
 import { useState } from 'react'
-import { ExternalLinkIcon, FileAudioIcon, RotateCwIcon } from 'lucide-react'
+import {
+  ExternalLinkIcon,
+  FileAudioIcon,
+  PlayCircleIcon,
+  RotateCwIcon,
+} from 'lucide-react'
 import { toast } from 'sonner'
+import { canUseKaraoke } from '@/lib/karaoke'
 import { getText } from '@/lib/piece-table'
+import { useKaraokeStore } from '@/lib/stores/karaoke-store'
 import { useProjectsStore } from '@/lib/stores/projects-store'
 import { formatDisplayImportError } from '@/lib/transcribe/errors'
 import { reimportProject } from '@/lib/transcribe/retry'
@@ -24,6 +31,9 @@ export function SourceToolbar() {
   const project = useProjectsStore((state) =>
     state.projects.find((p) => p.id === state.activeId),
   )
+  const karaokeActive = useKaraokeStore(
+    (state) => state.active && state.projectId === project?.id,
+  )
   const [submitting, setSubmitting] = useState(false)
 
   const source = project?.source
@@ -37,6 +47,7 @@ export function SourceToolbar() {
   const isImporting =
     project.importJob?.status === 'queued' ||
     project.importJob?.status === 'running'
+  const showKaraoke = canUseKaraoke(source) && !project.importJob
   const isBusy = submitting || isImporting
 
   const handleReimport = async () => {
@@ -111,6 +122,30 @@ export function SourceToolbar() {
             <span className="truncate text-xs font-medium text-foreground">
               {segmentCount} synced {segmentCount === 1 ? 'line' : 'lines'}
             </span>
+          </div>
+        </SettingRow>
+      )}
+      {showKaraoke && (
+        <SettingRow>
+          <div className="flex min-h-8 items-center justify-between gap-2">
+            <ControlLabel
+              label="Karaoke"
+              hint="Play synced YouTube video in read-only mode"
+            />
+            <Button
+              type="button"
+              variant={karaokeActive ? 'secondary' : 'outline'}
+              size="sm"
+              className={cn(
+                'h-8 gap-1.5 rounded-lg px-2.5 text-xs font-medium shadow-2xs',
+                karaokeActive &&
+                  'bg-[var(--brand)]/12 text-[var(--brand)] hover:bg-[var(--brand)]/18',
+              )}
+              onClick={() => useKaraokeStore.getState().toggle(project.id)}
+            >
+              <PlayCircleIcon className="size-3.5" />
+              {karaokeActive ? 'Exit Karaoke' : 'Open Karaoke'}
+            </Button>
           </div>
         </SettingRow>
       )}

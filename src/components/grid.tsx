@@ -17,9 +17,12 @@ import {
   pinyinRect,
   spanRect,
   underlineRect,
+  wordRect,
 } from '@/lib/geometry'
 import type { Rect } from '@/lib/geometry'
+import { rowActiveSegmentRuns } from '@/lib/karaoke'
 import { highlightCssColor, styleCssColor } from '@/lib/text-style'
+import type { TranscriptSegment } from '@/lib/transcribe/types'
 import { cn } from '@/lib/utils'
 import type { TextAnalysis } from '@/lib/words'
 
@@ -74,9 +77,10 @@ interface GridProps {
   hidden: Uint8Array | null
   // the text in the script it's drawn in, null to draw it as typed
   display: string | null
+  karaokeActive?: boolean
 }
 export const Grid = (props: GridProps) => {
-  const { document, analysis, hidden, display } = props
+  const { document, analysis, hidden, display, karaokeActive } = props
   const vertical = isVertical(document.writingMode)
 
   return (
@@ -116,7 +120,8 @@ export const Grid = (props: GridProps) => {
                   document.debug && cell.pieceIndex % 2 === 1 ? '' : undefined
                 }
                 className={cn(
-                  'absolute data-[highlight]:bg-yellow-100 overflow-hidden print:[[data-debug][data-last]]:hidden data-[last]:opacity-0 data-[odd]:bg-blue-100 data-[even]:bg-red-100 [[data-debug][data-last]]:opacity-100 flex items-center justify-center print:shadow-none shadow-[0_0_0_1px_var(--cell-outline)] text-[var(--ink)] print:text-black cursor-text',
+                  'absolute data-[highlight]:bg-yellow-100 overflow-hidden print:[[data-debug][data-last]]:hidden data-[last]:opacity-0 data-[odd]:bg-blue-100 data-[even]:bg-red-100 [[data-debug][data-last]]:opacity-100 flex items-center justify-center print:shadow-none shadow-[0_0_0_1px_var(--cell-outline)] text-[var(--ink)] print:text-black',
+                  karaokeActive ? 'cursor-pointer' : 'cursor-text',
                   'data-[last]:bg-[repeating-linear-gradient(135deg,theme(colors.gray.200),theme(colors.gray.200)_5px,transparent_5px,transparent_10px)]',
                 )}
                 style={rectStyle(char, document)}
@@ -164,6 +169,39 @@ export const Grid = (props: GridProps) => {
 interface PageLayerProps {
   document: DocumentStore
   pageRows: Cell[][]
+}
+
+interface KaraokeHighlightProps {
+  document: DocumentStore
+  pageRows: Cell[][]
+  activeSegment: TranscriptSegment | null
+}
+
+export const KaraokeHighlight = ({
+  document,
+  pageRows,
+  activeSegment,
+}: KaraokeHighlightProps) => {
+  if (!activeSegment) return null
+  return (
+    <Fragment>
+      {pageRows.map((row, line) =>
+        rowActiveSegmentRuns(row, document.columns, activeSegment).map(
+          (run) => (
+            <div
+              key={`karaoke-${line}-${run.startCol}-${run.endCol}`}
+              data-karaoke-active=""
+              className="pointer-events-none absolute rounded-[4px] bg-[var(--brand)]/16 ring-1 ring-[var(--brand)]/35 transition-all duration-150 print:hidden"
+              style={rectStyle(
+                wordRect(document, line, run.startCol, run.endCol),
+                document,
+              )}
+            />
+          ),
+        ),
+      )}
+    </Fragment>
+  )
 }
 
 export const TextHighlights = ({ document, pageRows }: PageLayerProps) => (

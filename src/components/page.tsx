@@ -5,10 +5,13 @@ import {
   Cursor,
   Grid,
   Highlight,
+  KaraokeHighlight,
   TextDecorations,
   TextHighlights,
 } from './grid'
 import { memo } from 'react'
+import type { TranscriptSegment } from '@/lib/transcribe/types'
+import { cn } from '@/lib/utils'
 import type { TextAnalysis } from '@/lib/words'
 import {
   clearHover,
@@ -26,6 +29,8 @@ interface PageProps {
   // the text in the script it's drawn in, null to draw it as typed
   display: string | null
   document: DocumentStore
+  activeSegment?: TranscriptSegment | null
+  karaokeActive?: boolean
 }
 // memoised so pages already in view don't re-render as others come into view
 export const Page = memo(function Page(props: PageProps) {
@@ -36,7 +41,10 @@ export const Page = memo(function Page(props: PageProps) {
     <div data-page={props.pageIndex} className="flex justify-center w-full">
       <div
         data-grid
-        className="relative shrink-0 cursor-text rounded-[4px] bg-[var(--paper-bg)] border border-[var(--paper-border)] shadow-[var(--paper-shadow)] select-none outline-none print:rounded-none print:border-0 print:bg-white print:shadow-none page"
+        className={cn(
+          'relative shrink-0 rounded-[4px] bg-[var(--paper-bg)] border border-[var(--paper-border)] shadow-[var(--paper-shadow)] select-none outline-none print:rounded-none print:border-0 print:bg-white print:shadow-none page',
+          props.karaokeActive ? 'cursor-pointer' : 'cursor-text',
+        )}
         style={{
           height: `${document.pageHeight() * document.mmY}px`,
           width: `${document.pageWidth() * document.mmX}px`,
@@ -52,6 +60,13 @@ export const Page = memo(function Page(props: PageProps) {
           analysis={props.analysis}
           hidden={hidden}
         />
+        {props.karaokeActive && (
+          <KaraokeHighlight
+            document={document}
+            pageRows={props.pageRows}
+            activeSegment={props.activeSegment ?? null}
+          />
+        )}
         <TextHighlights document={document} pageRows={props.pageRows} />
         <Grid
           document={document}
@@ -60,6 +75,7 @@ export const Page = memo(function Page(props: PageProps) {
           analysis={props.analysis}
           hidden={hidden}
           display={props.display}
+          karaokeActive={props.karaokeActive}
         />
         <TextDecorations document={document} pageRows={props.pageRows} />
         <RevealedPinyin
@@ -68,16 +84,20 @@ export const Page = memo(function Page(props: PageProps) {
           analysis={props.analysis}
           hidden={hidden}
         />
-        <Cursor
-          document={document}
-          pageIndex={props.pageIndex}
-          layout={props.layout}
-        />
-        <Highlight
-          document={document}
-          pageIndex={props.pageIndex}
-          layout={props.layout}
-        />
+        {!props.karaokeActive && (
+          <Fragment>
+            <Cursor
+              document={document}
+              pageIndex={props.pageIndex}
+              layout={props.layout}
+            />
+            <Highlight
+              document={document}
+              pageIndex={props.pageIndex}
+              layout={props.layout}
+            />
+          </Fragment>
+        )}
       </div>
     </div>
   )

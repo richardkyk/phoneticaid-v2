@@ -1,8 +1,11 @@
 import { currentLayout, useCursorStore } from '@/lib/stores/cursor-store'
 import { useDocumentStore } from '@/lib/stores/document-store'
+import { useKaraokeStore } from '@/lib/stores/karaoke-store'
 import { insertAtCursor } from '@/lib/stores/piece-table-store'
+import { useProjectsStore } from '@/lib/stores/projects-store'
 import { useTranslateStore } from '@/lib/stores/translate-store'
 import { hitTest } from '@/lib/geometry'
+import { findSegmentIndexAtChar } from '@/lib/karaoke'
 import { useCameraStore } from '@/lib/stores/camera-store'
 import { clamp, cn } from '@/lib/utils'
 import { gridToPosition } from '@/lib/layout'
@@ -115,6 +118,7 @@ interface EditorProps {
   className?: string
 }
 export const Editor: React.FC<EditorProps> = (props) => {
+  const karaokeActive = useKaraokeStore((state) => state.active)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const dragRef = useRef<DragMode | null>(null)
   const pointerRef = useRef<{ x: number; y: number } | null>(null)
@@ -122,6 +126,7 @@ export const Editor: React.FC<EditorProps> = (props) => {
   const lastPanTimeRef = useRef<number | null>(null)
   const keepKeyboardClosedRef = useRef(false)
   const suppressNextClickRef = useRef(false)
+  const cancelKaraokeTapRef = useRef<(() => void) | null>(null)
 
   // the caret position (absolute offset) for a point, on the nearest page
   const indexAtPoint = useCallback((x: number, y: number) => {
@@ -136,6 +141,32 @@ export const Editor: React.FC<EditorProps> = (props) => {
     )
     return gridToPosition(currentLayout(), row, col).index
   }, [])
+
+  const seekAtPoint = useCallback(
+    (target: EventTarget | null, clientX: number, clientY: number) => {
+      const segments = useProjectsStore.getState().getActiveProject()
+        .source?.segments
+      if (!segments?.length) return
+      const indexedEl =
+        target instanceof HTMLElement
+          ? target.closest<HTMLElement>('[data-index]')
+          : null
+      const rawIndex = indexedEl ? Number(indexedEl.dataset.index) : -1
+      const charIndex =
+        Number.isInteger(rawIndex) && rawIndex >= 0
+          ? rawIndex
+          : indexAtPoint(clientX, clientY)
+      if (charIndex === null) return
+      const segIndex = findSegmentIndexAtChar(segments, charIndex)
+      if (segIndex < 0) return
+      const karaoke = useKaraokeStore.getState()
+      if (karaoke.loopSegmentIndex !== null) {
+        karaoke.setLoopSegmentIndex(segIndex)
+      }
+      karaoke.requestSeek(segments[segIndex].startMs)
+    },
+    [indexAtPoint],
+  )
 
   // a tap puts the caret there, like a click
   const placeCaret = useCallback((x: number, y: number) => {
@@ -307,6 +338,8 @@ export const Editor: React.FC<EditorProps> = (props) => {
 
   useEffect(() => {
     return () => {
+      cancelKaraokeTapRef.current?.()
+      cancelKaraokeTapRef.current = null
       if (autoPanRef.current !== null) {
         cancelAnimationFrame(autoPanRef.current)
         autoPanRef.current = null
@@ -317,6 +350,26 @@ export const Editor: React.FC<EditorProps> = (props) => {
       window.removeEventListener('pointercancel', handleDragEnd)
     }
   }, [handleDragMove, handleDragEnd])
+
+  useEffect(() => {
+    if (karaokeActive) {
+      dragRef.current = null
+      pointerRef.current = null
+      delete props.viewportRef.current?.dataset.selecting
+      if (autoPanRef.current !== null) {
+        cancelAnimationFrame(autoPanRef.current)
+        autoPanRef.current = null
+      }
+      useMagnifierStore.getState().hide()
+      useEditMenuStore.getState().hide()
+      useReadingsStore.getState().setPicking(null)
+      useCursorStore.getState().resetSelection()
+      useCursorStore.getState().setFocused(false)
+    } else {
+      cancelKaraokeTapRef.current?.()
+      cancelKaraokeTapRef.current = null
+    }
+  }, [karaokeActive, props.viewportRef])
 
   // Extends a selection following the pointer until lifted.
   const followPointer = (
@@ -415,6 +468,60 @@ export const Editor: React.FC<EditorProps> = (props) => {
     if (!gridEl) return // clicked outside a page
 
     useReadingsStore.getState().setPicking(null)
+    if (karaokeActive) {
+      cancelKaraokeTapRef.current?.()
+      cancelKaraokeTapRef.current = null
+
+      if (e.pointerType === 'touch') {
+        if (!e.isPrimary) return
+        const pointerId = e.pointerId
+        const startX = e.clientX
+        const startY = e.clientY
+        const tapTarget = e.target
+        let moved = false
+
+        const cleanup = () => {
+          window.removeEventListener('pointermove', onMove)
+          window.removeEventListener('pointerup', onUp)
+          window.removeEventListener('pointercancel', onCancel)
+          if (cancelKaraokeTapRef.current === cleanup) {
+            cancelKaraokeTapRef.current = null
+          }
+        }
+        const onMove = (ev: PointerEvent) => {
+          if (ev.pointerId !== pointerId) return
+          if (
+            Math.hypot(ev.clientX - startX, ev.clientY - startY) >= TOUCH_SLOP
+          ) {
+            moved = true
+          }
+        }
+        const onCancel = (ev: PointerEvent) => {
+          if (ev.pointerId !== pointerId) return
+          cleanup()
+        }
+        const onUp = (ev: PointerEvent) => {
+          if (ev.pointerId !== pointerId) return
+          cleanup()
+          if (
+            !moved &&
+            Math.hypot(ev.clientX - startX, ev.clientY - startY) < TOUCH_SLOP
+          ) {
+            seekAtPoint(tapTarget, ev.clientX, ev.clientY)
+          }
+        }
+
+        cancelKaraokeTapRef.current = cleanup
+        window.addEventListener('pointermove', onMove)
+        window.addEventListener('pointerup', onUp)
+        window.addEventListener('pointercancel', onCancel)
+        return
+      }
+
+      seekAtPoint(e.target, e.clientX, e.clientY)
+      return
+    }
+
     // clicking pinyin picks its reading
     const pinyinIndex = e.pointerType === 'touch' ? -1 : pinyinAt(e.target)
     if (pinyinIndex >= 0) {
@@ -447,6 +554,33 @@ export const Editor: React.FC<EditorProps> = (props) => {
     const focusInput = () => inputRef.current?.focus({ preventScroll: true })
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (useKaraokeStore.getState().active) {
+        if (e.defaultPrevented) return
+        if (isKaraokeShortcutBlocked(document.activeElement, e.target)) return
+        if (e.key === 'Escape') {
+          e.preventDefault()
+          useKaraokeStore.getState().exit()
+          return
+        }
+        if (e.metaKey || e.ctrlKey || e.altKey) return
+        if (e.key === ' ') {
+          e.preventDefault()
+          useKaraokeStore.getState().requestPlayToggle()
+          return
+        }
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+          e.preventDefault()
+          const { currentMs, durationMs } = useKaraokeStore.getState()
+          const nextMs =
+            e.key === 'ArrowLeft'
+              ? Math.max(0, currentMs - 5000)
+              : durationMs > 0
+                ? Math.min(durationMs, currentMs + 5000)
+                : currentMs + 5000
+          useKaraokeStore.getState().requestSeek(nextMs)
+        }
+        return
+      }
       if (e.defaultPrevented || !shouldRedirectKey(e)) return
       focusInput()
       if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -461,6 +595,7 @@ export const Editor: React.FC<EditorProps> = (props) => {
     }
     // pastes that don't land in a text field (e.g. on the page background)
     const handlePaste = (e: ClipboardEvent) => {
+      if (useKaraokeStore.getState().active) return
       const target = e.target as HTMLElement
       if (
         e.defaultPrevented ||
@@ -473,6 +608,7 @@ export const Editor: React.FC<EditorProps> = (props) => {
       insertAtCursor(e.clipboardData?.getData('text/plain') ?? '')
     }
     const handleWindowFocus = () => {
+      if (useKaraokeStore.getState().active) return
       if (document.activeElement === document.body) focusInput()
     }
 
@@ -487,6 +623,7 @@ export const Editor: React.FC<EditorProps> = (props) => {
   }, [])
 
   const handleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (karaokeActive) return
     e.preventDefault()
     // it closed the settings drawer, rather than opening the keyboard
     if (drawerPressRef.current) return
@@ -536,15 +673,33 @@ export const Editor: React.FC<EditorProps> = (props) => {
       >
         {props.children}
       </div>
-      <SelectionHandles
-        indexAtPoint={indexAtPoint}
-        viewportRef={props.viewportRef}
-      />
-      <EditMenu />
-      <MagnifierLoupe />
-      <HiddenInput ref={inputRef} />
+      {!karaokeActive && (
+        <Fragment>
+          <SelectionHandles
+            indexAtPoint={indexAtPoint}
+            viewportRef={props.viewportRef}
+          />
+          <EditMenu />
+          <MagnifierLoupe />
+          <HiddenInput ref={inputRef} />
+        </Fragment>
+      )}
     </Fragment>
   )
+}
+
+const isKaraokeShortcutBlocked = (
+  activeEl: Element | null,
+  eventTarget: EventTarget | null,
+) => {
+  const selector = 'input, textarea, select, [contenteditable], [role="dialog"]'
+  if (activeEl instanceof HTMLElement && activeEl.closest(selector)) {
+    return true
+  }
+  if (eventTarget instanceof HTMLElement && eventTarget.closest(selector)) {
+    return true
+  }
+  return false
 }
 
 // Keystrokes on the page background (e.g. right after the page loads) or on a

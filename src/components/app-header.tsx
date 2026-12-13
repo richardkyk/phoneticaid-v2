@@ -17,16 +17,21 @@ import {
   EyeOffIcon,
   FileAudioIcon,
   HighlighterIcon,
+  HistoryIcon,
   LayoutGridIcon,
   PanelRightIcon,
   PencilIcon,
+  PlayCircleIcon,
   PlusIcon,
   RedoIcon,
   UnderlineIcon,
   UndoIcon,
+  XIcon,
 } from 'lucide-react'
+import { canUseKaraoke } from '@/lib/karaoke'
 import { useDocumentStore } from '@/lib/stores/document-store'
 import { useHistoryStore } from '@/lib/stores/history-store'
+import { useKaraokeStore } from '@/lib/stores/karaoke-store'
 import {
   setColorSelection,
   setHighlightSelection,
@@ -52,8 +57,16 @@ import { PrintButton, ThemeMenu } from './toolbar'
 export function AppHeader() {
   const narrow = useIsMobile()
   const mobileChromeHidden = useUiStore((state) => state.mobileChromeHidden)
+  const activeId = useProjectsStore((state) => state.activeId)
+  const karaokeActive = useKaraokeStore(
+    (state) => state.active && state.projectId === activeId,
+  )
   const [editingTitle, setEditingTitle] = useState(false)
   const hidden = narrow && mobileChromeHidden && !editingTitle
+
+  useEffect(() => {
+    if (karaokeActive) setEditingTitle(false)
+  }, [karaokeActive])
 
   const content = (
     <>
@@ -70,8 +83,10 @@ export function AppHeader() {
         />
         <EditableTitle
           narrow={narrow}
+          disabled={karaokeActive}
           isEditing={editingTitle}
           setIsEditing={(next) => {
+            if (karaokeActive) return
             if (next) useUiStore.getState().setMobileChromeHidden(false)
             setEditingTitle(next)
           }}
@@ -108,12 +123,24 @@ export function AppHeader() {
 }
 
 function DesktopQuickActions() {
+  const projects = useProjectsStore((state) => state.projects)
+  const activeId = useProjectsStore((state) => state.activeId)
+  const activeProject = projects.find((p) => p.id === activeId)
+  const karaokeAvailable =
+    canUseKaraoke(activeProject?.source) && !activeProject?.importJob
+  const karaokeActive = useKaraokeStore(
+    (state) => state.active && state.projectId === activeId,
+  )
   const pastLength = useHistoryStore((state) => state.past.length)
   const futureLength = useHistoryStore((state) => state.future.length)
   const activeStyle = useActiveTextStyle()
   const [openMenu, setOpenMenu] = useState<'color' | 'highlight' | null>(null)
   const popoverGroupRef = useRef<HTMLDivElement>(null)
   const keepFocus = (e: React.SyntheticEvent) => e.preventDefault()
+
+  useEffect(() => {
+    if (karaokeActive) setOpenMenu(null)
+  }, [karaokeActive])
 
   useEffect(() => {
     if (!openMenu) return
@@ -155,153 +182,200 @@ function DesktopQuickActions() {
 
   return (
     <>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        title="Undo"
-        aria-label="Undo"
-        disabled={pastLength === 0}
-        onPointerDown={keepFocus}
-        onMouseDown={keepFocus}
-        onClick={() => useHistoryStore.getState().undo()}
-      >
-        <UndoIcon />
-      </Button>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        title="Redo"
-        aria-label="Redo"
-        disabled={futureLength === 0}
-        onPointerDown={keepFocus}
-        onMouseDown={keepFocus}
-        onClick={() => useHistoryStore.getState().redo()}
-      >
-        <RedoIcon />
-      </Button>
-      <Separator
-        orientation="vertical"
-        className="mx-1 data-[orientation=vertical]:h-4"
-      />
-      <Button
-        variant={activeStyle.underline ? 'secondary' : 'ghost'}
-        size="icon-sm"
-        title="Underline"
-        aria-label="Underline"
-        aria-pressed={activeStyle.underline}
-        className={cn(
-          'shadow-none',
-          activeStyle.underline && 'text-[var(--brand)]',
-        )}
-        onPointerDown={keepFocus}
-        onMouseDown={keepFocus}
-        onClick={toggleUnderlineSelection}
-      >
-        <UnderlineIcon className="size-4" />
-      </Button>
-      <Button
-        variant={activeStyle.dot ? 'secondary' : 'ghost'}
-        size="icon-sm"
-        title="Emphasis dot"
-        aria-label="Emphasis dot"
-        aria-pressed={activeStyle.dot}
-        className={cn('shadow-none', activeStyle.dot && 'text-[var(--brand)]')}
-        onPointerDown={keepFocus}
-        onMouseDown={keepFocus}
-        onClick={toggleDotSelection}
-      >
-        <EmphasisDotIcon className="size-4" />
-      </Button>
-      <div ref={popoverGroupRef} className="flex items-center gap-0.5">
-        <div className="relative">
+      {!karaokeActive && (
+        <>
           <Button
-            variant={openMenu === 'color' ? 'secondary' : 'ghost'}
+            variant="ghost"
             size="icon-sm"
-            title="Text color"
-            aria-label="Text color"
-            aria-expanded={openMenu === 'color'}
-            aria-haspopup="true"
-            className="shadow-none"
+            title="Undo"
+            aria-label="Undo"
+            disabled={pastLength === 0}
             onPointerDown={keepFocus}
             onMouseDown={keepFocus}
-            onClick={() =>
-              setOpenMenu((prev) => (prev === 'color' ? null : 'color'))
-            }
+            onClick={() => useHistoryStore.getState().undo()}
           >
-            <span className="flex flex-col items-center leading-none">
-              <span className="text-[13px] font-semibold">A</span>
-              <span
-                className="mt-0.5 h-0.5 w-3.5 rounded-full"
-                style={colorBarStyle}
-                aria-hidden="true"
-              />
-            </span>
+            <UndoIcon />
           </Button>
-          {openMenu === 'color' && (
-            <div
-              role="group"
-              aria-label="Text color options"
-              className="absolute right-0 top-full z-50 mt-1 flex items-center gap-1 rounded-md border bg-popover p-1.5 text-popover-foreground shadow-md"
-            >
-              <TextColorSwatches
-                value={activeStyle.color}
-                buttonClassName="size-6"
-                onKeepFocus={keepFocus}
-                onSelect={(color) => {
-                  setColorSelection(color)
-                  setOpenMenu(null)
-                }}
-              />
-            </div>
-          )}
-        </div>
-        <div className="relative">
           <Button
-            variant={openMenu === 'highlight' ? 'secondary' : 'ghost'}
+            variant="ghost"
             size="icon-sm"
-            title="Highlight"
-            aria-label="Highlight"
-            aria-expanded={openMenu === 'highlight'}
-            aria-haspopup="true"
-            className="shadow-none"
+            title="Redo"
+            aria-label="Redo"
+            disabled={futureLength === 0}
             onPointerDown={keepFocus}
             onMouseDown={keepFocus}
-            onClick={() =>
-              setOpenMenu((prev) => (prev === 'highlight' ? null : 'highlight'))
-            }
+            onClick={() => useHistoryStore.getState().redo()}
           >
-            <span className="flex flex-col items-center leading-none">
-              <HighlighterIcon className="size-3.5" />
-              <span
-                className="mt-0.5 h-0.5 w-3.5 rounded-full"
-                style={highlightBarStyle}
-                aria-hidden="true"
-              />
-            </span>
+            <RedoIcon />
           </Button>
-          {openMenu === 'highlight' && (
-            <div
-              role="group"
-              aria-label="Highlight options"
-              className="absolute right-0 top-full z-50 mt-1 flex items-center gap-1 rounded-md border bg-popover p-1.5 text-popover-foreground shadow-md"
-            >
-              <HighlightSwatches
-                value={activeStyle.highlight}
-                buttonClassName="size-6"
-                onKeepFocus={keepFocus}
-                onSelect={(color) => {
-                  setHighlightSelection(color)
-                  setOpenMenu(null)
-                }}
-              />
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            title="Version history"
+            aria-label="Version history"
+            onPointerDown={keepFocus}
+            onMouseDown={keepFocus}
+            onClick={() => useUiStore.getState().setVersionHistoryOpen(true)}
+          >
+            <HistoryIcon />
+          </Button>
+          <Separator
+            orientation="vertical"
+            className="mx-1 data-[orientation=vertical]:h-4"
+          />
+          <Button
+            variant={activeStyle.underline ? 'secondary' : 'ghost'}
+            size="icon-sm"
+            title="Underline"
+            aria-label="Underline"
+            aria-pressed={activeStyle.underline}
+            className={cn(
+              'shadow-none',
+              activeStyle.underline && 'text-[var(--brand)]',
+            )}
+            onPointerDown={keepFocus}
+            onMouseDown={keepFocus}
+            onClick={toggleUnderlineSelection}
+          >
+            <UnderlineIcon className="size-4" />
+          </Button>
+          <Button
+            variant={activeStyle.dot ? 'secondary' : 'ghost'}
+            size="icon-sm"
+            title="Emphasis dot"
+            aria-label="Emphasis dot"
+            aria-pressed={activeStyle.dot}
+            className={cn(
+              'shadow-none',
+              activeStyle.dot && 'text-[var(--brand)]',
+            )}
+            onPointerDown={keepFocus}
+            onMouseDown={keepFocus}
+            onClick={toggleDotSelection}
+          >
+            <EmphasisDotIcon className="size-4" />
+          </Button>
+          <div ref={popoverGroupRef} className="flex items-center gap-0.5">
+            <div className="relative">
+              <Button
+                variant={openMenu === 'color' ? 'secondary' : 'ghost'}
+                size="icon-sm"
+                title="Text color"
+                aria-label="Text color"
+                aria-expanded={openMenu === 'color'}
+                aria-haspopup="true"
+                className="shadow-none"
+                onPointerDown={keepFocus}
+                onMouseDown={keepFocus}
+                onClick={() =>
+                  setOpenMenu((prev) => (prev === 'color' ? null : 'color'))
+                }
+              >
+                <span className="flex flex-col items-center leading-none">
+                  <span className="text-[13px] font-semibold">A</span>
+                  <span
+                    className="mt-0.5 h-0.5 w-3.5 rounded-full"
+                    style={colorBarStyle}
+                    aria-hidden="true"
+                  />
+                </span>
+              </Button>
+              {openMenu === 'color' && (
+                <div
+                  role="group"
+                  aria-label="Text color options"
+                  className="absolute right-0 top-full z-50 mt-1 flex items-center gap-1 rounded-md border bg-popover p-1.5 text-popover-foreground shadow-md"
+                >
+                  <TextColorSwatches
+                    value={activeStyle.color}
+                    buttonClassName="size-6"
+                    onKeepFocus={keepFocus}
+                    onSelect={(color) => {
+                      setColorSelection(color)
+                      setOpenMenu(null)
+                    }}
+                  />
+                </div>
+              )}
             </div>
-          )}
-        </div>
-      </div>
-      <Separator
-        orientation="vertical"
-        className="mx-1 data-[orientation=vertical]:h-4"
-      />
+            <div className="relative">
+              <Button
+                variant={openMenu === 'highlight' ? 'secondary' : 'ghost'}
+                size="icon-sm"
+                title="Highlight"
+                aria-label="Highlight"
+                aria-expanded={openMenu === 'highlight'}
+                aria-haspopup="true"
+                className="shadow-none"
+                onPointerDown={keepFocus}
+                onMouseDown={keepFocus}
+                onClick={() =>
+                  setOpenMenu((prev) =>
+                    prev === 'highlight' ? null : 'highlight',
+                  )
+                }
+              >
+                <span className="flex flex-col items-center leading-none">
+                  <HighlighterIcon className="size-3.5" />
+                  <span
+                    className="mt-0.5 h-0.5 w-3.5 rounded-full"
+                    style={highlightBarStyle}
+                    aria-hidden="true"
+                  />
+                </span>
+              </Button>
+              {openMenu === 'highlight' && (
+                <div
+                  role="group"
+                  aria-label="Highlight options"
+                  className="absolute right-0 top-full z-50 mt-1 flex items-center gap-1 rounded-md border bg-popover p-1.5 text-popover-foreground shadow-md"
+                >
+                  <HighlightSwatches
+                    value={activeStyle.highlight}
+                    buttonClassName="size-6"
+                    onKeepFocus={keepFocus}
+                    onSelect={(color) => {
+                      setHighlightSelection(color)
+                      setOpenMenu(null)
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+          <Separator
+            orientation="vertical"
+            className="mx-1 data-[orientation=vertical]:h-4"
+          />
+        </>
+      )}
+      {karaokeAvailable && (
+        <>
+          <Button
+            variant={karaokeActive ? 'secondary' : 'ghost'}
+            size="sm"
+            title={karaokeActive ? 'Exit karaoke mode' : 'Karaoke mode'}
+            aria-pressed={karaokeActive}
+            className={cn(
+              'h-8 gap-1.5 px-2.5 text-xs font-medium shadow-none',
+              karaokeActive &&
+                'bg-[var(--brand)]/12 text-[var(--brand)] hover:bg-[var(--brand)]/18',
+            )}
+            onClick={() => useKaraokeStore.getState().toggle(activeId)}
+          >
+            {karaokeActive ? (
+              <XIcon className="size-3.5" />
+            ) : (
+              <PlayCircleIcon className="size-3.5" />
+            )}
+            Karaoke
+          </Button>
+          <Separator
+            orientation="vertical"
+            className="mx-1 data-[orientation=vertical]:h-4"
+          />
+        </>
+      )}
       <ThemeMenu />
       <PrintButton />
       <AccountMenu icon />
@@ -314,6 +388,14 @@ function DesktopQuickActions() {
 }
 
 function MobileQuickActions() {
+  const projects = useProjectsStore((state) => state.projects)
+  const activeId = useProjectsStore((state) => state.activeId)
+  const activeProject = projects.find((p) => p.id === activeId)
+  const karaokeAvailable =
+    canUseKaraoke(activeProject?.source) && !activeProject?.importJob
+  const karaokeActive = useKaraokeStore(
+    (state) => state.active && state.projectId === activeId,
+  )
   const pastLength = useHistoryStore((state) => state.past.length)
   const futureLength = useHistoryStore((state) => state.future.length)
   const showPinyin = useDocumentStore((state) => state.showPinyin)
@@ -345,30 +427,53 @@ function MobileQuickActions() {
 
   return (
     <>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        title="Undo"
-        aria-label="Undo"
-        disabled={pastLength === 0}
-        onPointerDown={keepFocus}
-        onMouseDown={keepFocus}
-        onClick={() => useHistoryStore.getState().undo()}
-      >
-        <UndoIcon />
-      </Button>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        title="Redo"
-        aria-label="Redo"
-        disabled={futureLength === 0}
-        onPointerDown={keepFocus}
-        onMouseDown={keepFocus}
-        onClick={() => useHistoryStore.getState().redo()}
-      >
-        <RedoIcon />
-      </Button>
+      {!karaokeActive && (
+        <>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            title="Undo"
+            aria-label="Undo"
+            disabled={pastLength === 0}
+            onPointerDown={keepFocus}
+            onMouseDown={keepFocus}
+            onClick={() => useHistoryStore.getState().undo()}
+          >
+            <UndoIcon />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            title="Redo"
+            aria-label="Redo"
+            disabled={futureLength === 0}
+            onPointerDown={keepFocus}
+            onMouseDown={keepFocus}
+            onClick={() => useHistoryStore.getState().redo()}
+          >
+            <RedoIcon />
+          </Button>
+        </>
+      )}
+      {karaokeAvailable && (
+        <Button
+          variant={karaokeActive ? 'secondary' : 'ghost'}
+          size="icon-sm"
+          title={karaokeActive ? 'Exit karaoke mode' : 'Karaoke mode'}
+          aria-label="Karaoke mode"
+          aria-pressed={karaokeActive}
+          className={cn(
+            'shadow-none',
+            karaokeActive &&
+              'bg-[var(--brand)]/12 text-[var(--brand)] hover:bg-[var(--brand)]/18',
+          )}
+          onPointerDown={keepFocus}
+          onMouseDown={keepFocus}
+          onClick={() => useKaraokeStore.getState().toggle(activeId)}
+        >
+          <PlayCircleIcon />
+        </Button>
+      )}
       <Button
         variant={hskHiding && peeking ? 'secondary' : 'ghost'}
         size="icon-sm"
@@ -496,12 +601,14 @@ function SettingsToggle() {
 
 interface EditableTitleProps {
   narrow: boolean
+  disabled?: boolean
   isEditing: boolean
   setIsEditing: (editing: boolean) => void
 }
 
 function EditableTitle({
   narrow,
+  disabled,
   isEditing,
   setIsEditing,
 }: EditableTitleProps) {
@@ -509,6 +616,19 @@ function EditableTitle({
   const setActiveProjectAttribute = useProjectsStore(
     (state) => state.setActiveProjectAttribute,
   )
+
+  if (disabled) {
+    return (
+      <span
+        className={cn(
+          'min-w-0 truncate px-2 text-sm font-medium text-foreground',
+          narrow && 'max-w-[140px]',
+        )}
+      >
+        {activeProject.title}
+      </span>
+    )
+  }
 
   return isEditing ? (
     <input

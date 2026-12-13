@@ -1,8 +1,10 @@
 import { AppHeader } from '@/components/app-header'
 import { Document } from '@/components/document'
 import { SettingsPanel } from '@/components/settings-panel'
+import { VersionHistoryDialog } from '@/components/version-history-dialog'
 import { Button } from '@/components/ui/button'
 import { Drawer, DrawerContent, DrawerTitle } from '@/components/ui/drawer'
+import { useKaraokeStore } from '@/lib/stores/karaoke-store'
 import { useProjectsStore } from '@/lib/stores/projects-store'
 import { useUiStore } from '@/lib/stores/ui-store'
 import { formatDisplayImportError } from '@/lib/transcribe/errors'
@@ -129,6 +131,12 @@ function Workspace() {
     }
   }, [])
 
+  useEffect(() => {
+    return () => {
+      useKaraokeStore.getState().exit()
+    }
+  }, [])
+
   return (
     // fixed to the viewport so the canvas scrolls rather than the page, and
     // the page has nothing to scroll (iOS scrolls it to show a focused input)
@@ -206,6 +214,7 @@ function Workspace() {
           </Drawer>
         )}
       </div>
+      <VersionHistoryDialog />
     </div>
   )
 }
