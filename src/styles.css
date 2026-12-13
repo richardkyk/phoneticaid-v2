@@ -232,7 +232,7 @@ body {
   .dark {
     --paper-bg: #ffffff;
     --ink: #000000;
-    --pinyin-ink: #111111;
+    --pinyin-ink: #525252;
     --cell-outline: transparent;
     --margin-guide: transparent;
     --word-group-bg: rgba(31, 122, 99, 0.1);

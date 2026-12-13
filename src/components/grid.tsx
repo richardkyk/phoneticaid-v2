@@ -38,7 +38,7 @@ export const Pinyin = (props: PinyinProps) => {
       // clicked to pick the character's reading (see editor.tsx)
       data-pinyin=""
       className={cn(
-        'absolute justify-center flex items-center font-sans whitespace-nowrap cursor-pointer text-[var(--pinyin-ink)] hover:text-[var(--brand)] print:text-black',
+        'absolute justify-center flex items-center font-sans whitespace-nowrap cursor-pointer text-[var(--pinyin-ink)] hover:text-[var(--brand)]',
         props.className,
       )}
       style={{

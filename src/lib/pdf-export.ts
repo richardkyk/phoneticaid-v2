@@ -271,7 +271,7 @@ html, body {
   font-family: -apple-system, BlinkMacSystemFont, 'Noto Sans', 'DejaVu Sans', 'Liberation Sans', sans-serif;
   font-size: ${payload.pinyinSizeMm}mm;
   line-height: 1;
-  color: #111111;
+  color: #525252;
   ${verticalPinyinCss}
 }
 .ch {
