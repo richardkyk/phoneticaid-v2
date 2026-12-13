@@ -1,23 +1,35 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { getText } from '@/lib/piece-table'
+import { createPieceTable, getText } from '@/lib/piece-table'
 import { defaultDocumentState } from '@/lib/stores/document-store'
+import { useCursorStore } from '@/lib/stores/cursor-store'
 import { useHistoryStore } from '@/lib/stores/history-store'
 import { useProjectsStore } from '@/lib/stores/projects-store'
-import { streamTranscription } from '@/lib/transcribe/client'
+import {
+  cancelTranscriptionJob,
+  getTranscriptionJob,
+  startTranscriptionJob,
+  streamTranscription,
+} from '@/lib/transcribe/client'
 import {
   PUNCTUATION_SYSTEM_PROMPT,
   acceptCleanedTranscript,
   assembleTranscript,
   needsPunctuationCleanup,
+  parseGeminiSegments,
 } from '@/lib/transcribe/format'
 import {
   LANGUAGE_REGISTRY,
   MAX_AUDIO_BYTES,
+  projectImportJobSchema,
   projectSourceSchema,
   youtubeRequestSchema,
 } from '@/lib/transcribe/types'
-import type { ProjectSource } from '@/lib/transcribe/types'
+import type {
+  ImportJobSnapshot,
+  ProjectImportJob,
+  ProjectSource,
+} from '@/lib/transcribe/types'
 import {
   canonicalYouTubeUrl,
   isAllowedYouTubeAudioUrl,
@@ -508,6 +520,60 @@ describe('punctuation cleanup helpers', () => {
   })
 })
 
+describe('parseGeminiSegments', () => {
+  it('parses structured JSON objects and converts seconds to integer ms', () => {
+    const raw = JSON.stringify({
+      segments: [
+        { startSec: 0.25, endSec: 2.754, text: '大家好！' },
+        { startSec: 3.1, endSec: 2.5, text: '欢迎来到这里。' },
+        { startSec: -1, endSec: 4, text: '负数应跳过' },
+        { startSec: 5, endSec: 6, text: '   ' },
+      ],
+    })
+
+    expect(parseGeminiSegments(raw)).toEqual({
+      segments: [
+        { startMs: 250, endMs: 2754, text: '大家好！' },
+        { startMs: 3100, endMs: 3100, text: '欢迎来到这里。' },
+      ],
+    })
+  })
+
+  it('tolerates fenced JSON blocks and bare arrays with start/end aliases', () => {
+    const fenced = [
+      '```json',
+      JSON.stringify({
+        segments: [{ startSec: 1.2, endSec: 3.4, text: '第一句。' }],
+      }),
+      '```',
+    ].join('\n')
+    expect(parseGeminiSegments(fenced)).toEqual({
+      segments: [{ startMs: 1200, endMs: 3400, text: '第一句。' }],
+    })
+
+    const bareArray = JSON.stringify([
+      { start: 0, end: 1.5, text: '你好' },
+      { start: 2, text: '世界' },
+    ])
+    expect(parseGeminiSegments(bareArray)).toEqual({
+      segments: [
+        { startMs: 0, endMs: 1500, text: '你好' },
+        { startMs: 2000, endMs: 2000, text: '世界' },
+      ],
+    })
+  })
+
+  it('falls back cleanly to plainText for invalid or non-segment output', () => {
+    expect(parseGeminiSegments('  大家好，这是纯文本转录。  ')).toEqual({
+      plainText: '大家好，这是纯文本转录。',
+    })
+    expect(parseGeminiSegments('{"segments": []}')).toEqual({
+      plainText: '{"segments": []}',
+    })
+    expect(parseGeminiSegments('   ')).toEqual({ plainText: '' })
+  })
+})
+
 describe('schemas and store integration', () => {
   const sampleSource: ProjectSource = {
     kind: 'youtube',
@@ -602,6 +668,95 @@ describe('schemas and store integration', () => {
     expect(synced?.title).toBe('远端转录')
     expect(synced?.source).toEqual(sampleSource)
   })
+
+  it('validates projectImportJobSchema and handles background import project lifecycle', () => {
+    const sampleJob: ProjectImportJob = {
+      jobId: '11111111-2222-3333-4444-555555555555',
+      status: 'running',
+      stage: 'transcribing',
+      stageDetail: 'Transcribing YouTube video with Gemini',
+      kind: 'youtube',
+      url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      language: 'zh',
+    }
+
+    expect(projectImportJobSchema.safeParse(sampleJob).success).toBe(true)
+    expect(
+      projectImportJobSchema.safeParse({ ...sampleJob, status: 'done' })
+        .success,
+    ).toBe(false)
+    expect(
+      projectImportJobSchema.safeParse({ ...sampleJob, jobId: '' }).success,
+    ).toBe(false)
+
+    const existing = useProjectsStore.getState().addProject({
+      title: 'Current doc',
+      text: '正在编辑',
+    })
+    expect(useProjectsStore.getState().activeId).toBe(existing.id)
+
+    const placeholder = useProjectsStore.getState().addProject(
+      {
+        title: 'YouTube Transcript',
+        text: '',
+        importJob: sampleJob,
+      },
+      { activate: false },
+    )
+    expect(useProjectsStore.getState().activeId).toBe(existing.id)
+    expect(placeholder.importJob).toEqual(sampleJob)
+
+    const copy = useProjectsStore.getState().duplicateProject(placeholder.id)
+    expect(copy?.importJob).toBeUndefined()
+
+    useProjectsStore.getState().setActiveProject(placeholder.id)
+    useCursorStore.setState({ index: 3 })
+    useProjectsStore.getState().updateProject(placeholder.id, {
+      title: '中文播客第一集',
+      pt: createPieceTable('大家好，欢迎来到这里！'),
+      source: sampleSource,
+      importJob: undefined,
+    })
+
+    const finished = useProjectsStore
+      .getState()
+      .projects.find((p) => p.id === placeholder.id)
+    expect(finished?.title).toBe('中文播客第一集')
+    expect(getText(finished!.pt)).toBe('大家好，欢迎来到这里！')
+    expect(finished?.source).toEqual(sampleSource)
+    expect(finished?.importJob).toBeUndefined()
+    expect(useCursorStore.getState().index).toBe(0)
+
+    useProjectsStore.getState().applySynced([
+      {
+        id: 'remote-pending-1',
+        updatedAt: 9000,
+        deleted: false,
+        data: {
+          title: '后台转录中',
+          text: '',
+          doc: defaultDocumentState(),
+          importJob: sampleJob,
+        },
+      },
+    ])
+    const syncedPending = useProjectsStore
+      .getState()
+      .projects.find((p) => p.id === 'remote-pending-1')
+    expect(syncedPending?.importJob).toEqual(sampleJob)
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ status: 'cancelled' }), { status: 200 }),
+      )
+    useProjectsStore.getState().deleteProject('remote-pending-1')
+    expect(fetchSpy).toHaveBeenCalledWith(
+      `/api/transcribe/jobs/${sampleJob.jobId}`,
+      { method: 'DELETE' },
+    )
+    fetchSpy.mockRestore()
+  })
 })
 
 describe('streamTranscription client', () => {
@@ -689,6 +844,96 @@ describe('streamTranscription client', () => {
     await expect(
       streamTranscription({ kind: 'youtube', url: 'https://example.com' }),
     ).rejects.toThrow('Enter a valid YouTube link')
+
+    fetchSpy.mockRestore()
+  })
+})
+
+describe('background transcription job client helpers', () => {
+  const sampleSnapshot: ImportJobSnapshot = {
+    jobId: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+    status: 'queued',
+    stage: 'fetching',
+    stageDetail: 'Queued YouTube import',
+    title: '中文测试',
+    kind: 'youtube',
+    url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+    language: 'zh',
+    updatedAt: 1700000000000,
+  }
+
+  it('starts, polls, handles 404, and cancels background transcription jobs', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(sampleSnapshot), {
+          status: 202,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ...sampleSnapshot, status: 'running' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'Not found' }), {
+          status: 404,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ ...sampleSnapshot, status: 'cancelled' }),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        ),
+      )
+
+    const started = await startTranscriptionJob({
+      kind: 'youtube',
+      url: 'https://youtu.be/dQw4w9WgXcQ',
+    })
+    expect(started).toEqual(sampleSnapshot)
+    expect(fetchSpy).toHaveBeenNthCalledWith(
+      1,
+      '/api/transcribe/jobs',
+      expect.objectContaining({ method: 'POST' }),
+    )
+
+    const polled = await getTranscriptionJob(sampleSnapshot.jobId)
+    expect(polled?.status).toBe('running')
+
+    const missing = await getTranscriptionJob(sampleSnapshot.jobId)
+    expect(missing).toBeNull()
+
+    await cancelTranscriptionJob(sampleSnapshot.jobId)
+    expect(fetchSpy).toHaveBeenNthCalledWith(
+      4,
+      `/api/transcribe/jobs/${sampleSnapshot.jobId}`,
+      { method: 'DELETE' },
+    )
+
+    fetchSpy.mockRestore()
+  })
+
+  it('surfaces JSON error messages when starting a job fails', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: 'Audio file exceeds 24 MB' }), {
+        status: 413,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+
+    await expect(
+      startTranscriptionJob({
+        kind: 'youtube',
+        url: 'https://youtu.be/dQw4w9WgXcQ',
+      }),
+    ).rejects.toThrow('Audio file exceeds 24 MB')
 
     fetchSpy.mockRestore()
   })

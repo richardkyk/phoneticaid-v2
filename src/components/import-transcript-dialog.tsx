@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { useNavigate } from '@tanstack/react-router'
 import {
   AlertCircleIcon,
   FileAudioIcon,
@@ -11,7 +10,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useProjectsStore } from '@/lib/stores/projects-store'
-import { streamTranscription } from '@/lib/transcribe/client'
+import { startTranscriptionJob } from '@/lib/transcribe/client'
 import {
   LANGUAGE_REGISTRY,
   MAX_AUDIO_BYTES,
@@ -20,7 +19,6 @@ import {
 import type {
   EnabledTranscribeLanguage,
   TranscribeMode,
-  TranscribeStage,
 } from '@/lib/transcribe/types'
 import { cn } from '@/lib/utils'
 import { Button } from './ui/button'
@@ -43,13 +41,6 @@ const MODE_OPTIONS: ReadonlyArray<{
   { value: 'captions', label: 'Captions only' },
 ]
 
-const STAGE_LABELS: Record<TranscribeStage, string> = {
-  fetching: 'Fetching video details',
-  downloading: 'Downloading audio track',
-  transcribing: 'Transcribing audio',
-  formatting: 'Formatting transcript',
-}
-
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
@@ -71,7 +62,6 @@ export function ImportTranscriptDialog({
   open,
   onOpenChange,
 }: ImportTranscriptDialogProps) {
-  const navigate = useNavigate()
   const titleId = useId()
   const youtubeUrlId = useId()
   const audioTitleId = useId()
@@ -88,8 +78,6 @@ export function ImportTranscriptDialog({
   const [audioTitle, setAudioTitle] = useState('')
 
   const [busy, setBusy] = useState(false)
-  const [stage, setStage] = useState<TranscribeStage | null>(null)
-  const [stageDetail, setStageDetail] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const abortRef = useRef<AbortController | null>(null)
@@ -101,8 +89,6 @@ export function ImportTranscriptDialog({
       abortRef.current?.abort()
       abortRef.current = null
       setBusy(false)
-      setStage(null)
-      setStageDetail(null)
       setError(null)
       return
     }
@@ -128,8 +114,6 @@ export function ImportTranscriptDialog({
     abortRef.current?.abort()
     abortRef.current = null
     setBusy(false)
-    setStage(null)
-    setStageDetail(null)
   }
 
   const handleClose = () => {
@@ -170,15 +154,9 @@ export function ImportTranscriptDialog({
     const controller = new AbortController()
     abortRef.current = controller
     setBusy(true)
-    setStage(tab === 'youtube' ? 'fetching' : 'transcribing')
-    setStageDetail(
-      tab === 'youtube'
-        ? 'Fetching YouTube video details'
-        : 'Transcribing audio',
-    )
 
     try {
-      const result = await streamTranscription(
+      const snapshot = await startTranscriptionJob(
         tab === 'youtube'
           ? {
               kind: 'youtube',
@@ -194,46 +172,40 @@ export function ImportTranscriptDialog({
               language,
               cleanPunctuation,
             },
-        {
-          signal: controller.signal,
-          onStage: (nextStage, detail) => {
-            setStage(nextStage)
-            setStageDetail(detail ?? STAGE_LABELS[nextStage])
-          },
-        },
+        { signal: controller.signal },
       )
 
-      const project = useProjectsStore.getState().addProject({
-        title: result.title,
-        text: result.text,
-        source: result.source,
-      })
+      useProjectsStore.getState().addProject(
+        {
+          title: snapshot.title,
+          text: '',
+          importJob: {
+            jobId: snapshot.jobId,
+            status: snapshot.status === 'running' ? 'running' : 'queued',
+            stage: snapshot.stage,
+            stageDetail: snapshot.stageDetail,
+            kind: snapshot.kind,
+            url: snapshot.url,
+            language: snapshot.language,
+          },
+        },
+        { activate: false },
+      )
 
       setUrl('')
       setFile(null)
       setAudioTitle('')
       setBusy(false)
-      setStage(null)
-      setStageDetail(null)
       abortRef.current = null
       onOpenChange(false)
 
-      toast.success(`Imported "${project.title}"`)
-      navigate({
-        to: '/projects/$projectId',
-        params: { projectId: project.id },
-        replace: true,
-      })
+      toast.info(`Transcribing "${snapshot.title}" in the background`)
     } catch (err) {
       if (isAbortError(err)) {
         setBusy(false)
-        setStage(null)
-        setStageDetail(null)
         return
       }
       setBusy(false)
-      setStage(null)
-      setStageDetail(null)
       setError(
         err instanceof Error ? err.message : 'Transcription failed. Try again.',
       )
@@ -243,9 +215,6 @@ export function ImportTranscriptDialog({
       }
     }
   }
-
-  const statusText =
-    stageDetail ?? (stage ? STAGE_LABELS[stage] : 'Transcribing...')
 
   return createPortal(
     <div
@@ -492,17 +461,6 @@ export function ImportTranscriptDialog({
             />
           </div>
 
-          {busy && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="flex items-center gap-2.5 rounded-lg border bg-accent/50 px-3 py-2.5 text-xs text-foreground"
-            >
-              <Loader2Icon className="size-4 shrink-0 animate-spin text-[var(--brand)]" />
-              <span className="truncate">{statusText}</span>
-            </div>
-          )}
-
           {error && (
             <div
               role="alert"
@@ -515,14 +473,20 @@ export function ImportTranscriptDialog({
 
           <div className="flex items-center justify-end gap-2 pt-1">
             {busy ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handleCancelRun}
-              >
-                Cancel
-              </Button>
+              <>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleCancelRun}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" size="sm" disabled>
+                  <Loader2Icon className="size-3.5 animate-spin" />
+                  {tab === 'audio' ? 'Uploading...' : 'Starting...'}
+                </Button>
+              </>
             ) : (
               <>
                 <Button

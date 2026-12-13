@@ -194,3 +194,68 @@ export function acceptCleanedTranscript(
 
   return trimmed
 }
+
+const JSON_FENCE_RE = /^```(?:json)?\s*([\s\S]*?)\s*```$/i
+
+export function parseGeminiSegments(raw: string): {
+  segments?: Array<RawSegment>
+  plainText?: string
+} {
+  const trimmed = raw.trim()
+  if (!trimmed) return { plainText: '' }
+
+  const fenced = trimmed.match(JSON_FENCE_RE)
+  const candidate = fenced ? fenced[1].trim() : trimmed
+
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(candidate)
+  } catch {
+    return { plainText: trimmed }
+  }
+
+  let items: Array<unknown> | null = null
+  if (Array.isArray(parsed)) {
+    items = parsed
+  } else if (
+    typeof parsed === 'object' &&
+    parsed !== null &&
+    Array.isArray((parsed as { segments?: unknown }).segments)
+  ) {
+    items = (parsed as { segments: Array<unknown> }).segments
+  }
+
+  if (!items) return { plainText: trimmed }
+
+  const segments: Array<RawSegment> = []
+  for (const item of items) {
+    if (typeof item !== 'object' || item === null) continue
+    const record = item as Record<string, unknown>
+    const rawStart = record.startSec ?? record.start
+    const rawEnd = record.endSec ?? record.end
+    const rawText = record.text
+
+    if (
+      typeof rawStart !== 'number' ||
+      !Number.isFinite(rawStart) ||
+      rawStart < 0
+    ) {
+      continue
+    }
+    if (typeof rawText !== 'string' || !rawText.trim()) continue
+
+    const startMs = Math.round(rawStart * 1000)
+    const endMs =
+      typeof rawEnd === 'number' && Number.isFinite(rawEnd)
+        ? Math.max(startMs, Math.round(rawEnd * 1000))
+        : startMs
+
+    segments.push({ startMs, endMs, text: rawText.trim() })
+  }
+
+  if (segments.length > 0) {
+    return { segments }
+  }
+
+  return { plainText: trimmed }
+}

@@ -14,7 +14,8 @@ import { getAnalysis } from '../words'
 import type { ChosenReadings } from '../words'
 import { useLexiconStore } from '../hsk'
 import type { SyncedProject } from '../sync/functions'
-import type { ProjectSource } from '../transcribe/types'
+import { cancelTranscriptionJob } from '../transcribe/client'
+import type { ProjectImportJob, ProjectSource } from '../transcribe/types'
 import { newId } from '../utils'
 import {
   defaultDocumentState,
@@ -30,7 +31,16 @@ export interface NewProjectInput {
   title?: string
   text?: string
   source?: ProjectSource
+  importJob?: ProjectImportJob
 }
+
+export interface AddProjectOptions {
+  activate?: boolean
+}
+
+export type ProjectPatch = Partial<
+  Pick<Project, 'title' | 'pt' | 'source' | 'importJob'>
+>
 
 export interface Project {
   id: string
@@ -43,6 +53,8 @@ export interface Project {
   pickedReadings?: ChosenReadings
   // origin metadata for imported transcripts (YouTube / audio)
   source?: ProjectSource
+  // active or failed background transcription job (cleared when done)
+  importJob?: ProjectImportJob
   lastUpdated: number
 }
 
@@ -58,7 +70,11 @@ interface MultiProjectState {
   setActiveProjectAttribute: <K extends keyof Project>(
     attrs: Pick<Project, K>,
   ) => void
-  addProject: (initial?: NewProjectInput) => Project
+  addProject: (
+    initial?: NewProjectInput,
+    options?: AddProjectOptions,
+  ) => Project
+  updateProject: (id: string, patch: ProjectPatch) => void
   // copies a project's text and settings into a new project
   duplicateProject: (id: string) => Project | undefined
   deleteProject: (id: string) => void
@@ -126,7 +142,7 @@ export const useProjectsStore = create<MultiProjectState>()(
           ),
         })
       },
-      addProject: (initial) => {
+      addProject: (initial, options) => {
         const nextProjectCount = get().projectCount + 1
         const title = initial?.title?.trim() || `Untitled #${nextProjectCount}`
         const newProject: Project = {
@@ -135,14 +151,46 @@ export const useProjectsStore = create<MultiProjectState>()(
           pt: blankPieceTable(initial?.text ?? ''),
           doc: defaultDocumentState(),
           ...(initial?.source ? { source: initial.source } : {}),
+          ...(initial?.importJob ? { importJob: initial.importJob } : {}),
           lastUpdated: Date.now(),
         }
         set({
           projects: [...get().projects, newProject],
           projectCount: nextProjectCount,
         })
-        get().setActiveProject(newProject.id)
+        if (options?.activate ?? true) {
+          get().setActiveProject(newProject.id)
+        }
         return newProject
+      },
+      updateProject: (id, patch) => {
+        const { projects, activeId } = get()
+        if (!projects.some((p) => p.id === id)) return
+        set({
+          projects: projects.map((p) => {
+            if (p.id !== id) return p
+            const next: Project = {
+              ...p,
+              ...patch,
+              lastUpdated: nextTimestamp(p.lastUpdated),
+            }
+            if ('importJob' in patch && patch.importJob === undefined) {
+              delete next.importJob
+            }
+            if ('source' in patch && patch.source === undefined) {
+              delete next.source
+            }
+            return next
+          }),
+        })
+        if (patch.pt !== undefined) {
+          if (id === activeId) {
+            useHistoryStore.getState().reset()
+            useCursorStore.getState().reset()
+          } else {
+            useHistoryStore.getState().forgetProject(id)
+          }
+        }
       },
       duplicateProject: (id) => {
         const project = get().projects.find((p) => p.id === id)
@@ -171,6 +219,13 @@ export const useProjectsStore = create<MultiProjectState>()(
       },
       deleteProject: (id) => {
         const target = get().projects.find((p) => p.id === id)
+        if (
+          target?.importJob &&
+          (target.importJob.status === 'queued' ||
+            target.importJob.status === 'running')
+        ) {
+          void cancelTranscriptionJob(target.importJob.jobId).catch(() => {})
+        }
         const projects = get().projects.filter((p) => p.id !== id)
         const deletedAt = nextTimestamp(target?.lastUpdated ?? 0)
         set({ projects, deleted: { ...get().deleted, [id]: deletedAt } })
@@ -233,6 +288,9 @@ export const useProjectsStore = create<MultiProjectState>()(
             pickedReadings: remote.data.pickedReadings as
               ChosenReadings | undefined,
             ...(remote.data.source ? { source: remote.data.source } : {}),
+            ...(remote.data.importJob
+              ? { importJob: remote.data.importJob }
+              : {}),
             lastUpdated: remote.updatedAt,
           }
           delete deleted[remote.id]

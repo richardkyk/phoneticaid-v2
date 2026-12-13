@@ -1,11 +1,13 @@
 import { AppHeader } from '@/components/app-header'
 import { Document } from '@/components/document'
 import { SettingsPanel } from '@/components/settings-panel'
+import { Button } from '@/components/ui/button'
 import { Drawer, DrawerContent, DrawerTitle } from '@/components/ui/drawer'
 import { useProjectsStore } from '@/lib/stores/projects-store'
 import { useUiStore } from '@/lib/stores/ui-store'
-import { createFileRoute, redirect } from '@tanstack/react-router'
+import { Link, createFileRoute, redirect } from '@tanstack/react-router'
 import { useIsMobile } from '@/hooks/use-mobile'
+import { AlertCircleIcon, Loader2Icon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 // A project's workspace
@@ -26,6 +28,9 @@ function Workspace() {
   const narrow = useIsMobile()
   const settingsOpen = useUiStore((state) => state.settingsOpen)
   const drawerOpen = useUiStore((state) => state.settingsDrawerOpen)
+  const importJob = useProjectsStore(
+    (state) => state.projects.find((p) => p.id === state.activeId)?.importJob,
+  )
   const [drawerEl, setDrawerEl] = useState<HTMLDivElement | null>(null)
   // the drawer's only on narrow screens, and taps on the pages only close it
   // while it's open
@@ -110,7 +115,35 @@ function Workspace() {
       <AppHeader />
       <div className="relative flex min-h-0 flex-1">
         <div className="min-w-0 flex-1">
-          <Document />
+          {importJob?.status === 'queued' || importJob?.status === 'running' ? (
+            <div className="flex h-full flex-col items-center justify-center gap-3 bg-[var(--canvas-bg)] p-6 text-center">
+              <Loader2Icon className="size-8 animate-spin text-[var(--brand)]" />
+              <div className="text-sm font-medium text-foreground">
+                {importJob.stageDetail || 'Transcribing...'}
+              </div>
+              <p className="max-w-sm text-xs text-muted-foreground">
+                Transcription runs in the background. You can close this page
+                and come back later.
+              </p>
+            </div>
+          ) : importJob?.status === 'failed' ? (
+            <div className="flex h-full flex-col items-center justify-center gap-3 bg-[var(--canvas-bg)] p-6 text-center">
+              <AlertCircleIcon className="size-8 text-destructive" />
+              <div className="text-sm font-semibold text-foreground">
+                Import failed
+              </div>
+              <p className="max-w-sm text-xs text-muted-foreground">
+                {importJob.error || 'Transcription failed.'}
+              </p>
+              <Button variant="outline" size="sm" asChild className="mt-1">
+                <Link to="/" replace>
+                  All projects
+                </Link>
+              </Button>
+            </div>
+          ) : (
+            <Document />
+          )}
         </div>
         {!narrow && settingsOpen && <SettingsPanel />}
         {/* on narrow screens it's a drawer from the bottom, leaving the top

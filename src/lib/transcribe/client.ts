@@ -1,5 +1,6 @@
 import type {
   EnabledTranscribeLanguage,
+  ImportJobSnapshot,
   TranscribeEvent,
   TranscribeMode,
   TranscribeStage,
@@ -52,29 +53,76 @@ function parseEventLine(line: string): TranscribeEvent | null {
   }
 }
 
+function buildTranscribeRequest(input: TranscribeInput): {
+  body: BodyInit
+  headers: Record<string, string>
+} {
+  if (input.kind === 'youtube') {
+    return {
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        url: input.url,
+        language: input.language ?? 'zh',
+        mode: input.mode ?? 'auto',
+        cleanPunctuation: input.cleanPunctuation ?? true,
+      }),
+    }
+  }
+
+  const form = new FormData()
+  form.append('file', input.file, input.file.name)
+  if (input.title?.trim()) form.append('title', input.title.trim())
+  form.append('language', input.language ?? 'zh')
+  form.append('cleanPunctuation', String(input.cleanPunctuation ?? true))
+  return { headers: {}, body: form }
+}
+
+export async function startTranscriptionJob(
+  input: TranscribeInput,
+  options?: { signal?: AbortSignal },
+): Promise<ImportJobSnapshot> {
+  const { body, headers } = buildTranscribeRequest(input)
+  const res = await fetch('/api/transcribe/jobs', {
+    method: 'POST',
+    headers,
+    body,
+    signal: options?.signal,
+  })
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res))
+  }
+  return (await res.json()) as ImportJobSnapshot
+}
+
+export async function getTranscriptionJob(
+  jobId: string,
+  signal?: AbortSignal,
+): Promise<ImportJobSnapshot | null> {
+  const res = await fetch(`/api/transcribe/jobs/${encodeURIComponent(jobId)}`, {
+    method: 'GET',
+    signal,
+  })
+  if (res.status === 404) return null
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res))
+  }
+  return (await res.json()) as ImportJobSnapshot
+}
+
+export async function cancelTranscriptionJob(jobId: string): Promise<void> {
+  const res = await fetch(`/api/transcribe/jobs/${encodeURIComponent(jobId)}`, {
+    method: 'DELETE',
+  })
+  if (!res.ok && res.status !== 404) {
+    throw new Error(await readErrorMessage(res))
+  }
+}
+
 export async function streamTranscription(
   input: TranscribeInput,
   options?: StreamTranscriptionOptions,
 ): Promise<TranscriptResult> {
-  let body: BodyInit
-  const headers: Record<string, string> = {}
-
-  if (input.kind === 'youtube') {
-    headers['Content-Type'] = 'application/json'
-    body = JSON.stringify({
-      url: input.url,
-      language: input.language ?? 'zh',
-      mode: input.mode ?? 'auto',
-      cleanPunctuation: input.cleanPunctuation ?? true,
-    })
-  } else {
-    const form = new FormData()
-    form.append('file', input.file, input.file.name)
-    if (input.title?.trim()) form.append('title', input.title.trim())
-    form.append('language', input.language ?? 'zh')
-    form.append('cleanPunctuation', String(input.cleanPunctuation ?? true))
-    body = form
-  }
+  const { body, headers } = buildTranscribeRequest(input)
 
   const res = await fetch('/api/transcribe', {
     method: 'POST',

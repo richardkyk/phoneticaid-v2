@@ -99,6 +99,7 @@ export const useSyncStore = create<SyncState>()(
                 readings: p.readings,
                 pickedReadings: p.pickedReadings,
                 ...(p.source ? { source: p.source } : {}),
+                ...(p.importJob ? { importJob: p.importJob } : {}),
               },
             }
           })

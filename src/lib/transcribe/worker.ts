@@ -6,6 +6,7 @@ import {
   acceptCleanedTranscript,
   assembleTranscript,
   needsPunctuationCleanup,
+  parseGeminiSegments,
 } from './format'
 import {
   LANGUAGE_REGISTRY,
@@ -52,7 +53,7 @@ class AudioTooLargeError extends Error {
   }
 }
 
-type ParsedRequest =
+export type ParsedRequest =
   | {
       kind: 'youtube'
       videoId: string
@@ -89,7 +90,7 @@ interface InnertubePlayerResponse {
   }
 }
 
-function jsonError(error: string, status: number): Response {
+export function jsonError(error: string, status: number): Response {
   return new Response(JSON.stringify({ error }), {
     status,
     headers: {
@@ -132,7 +133,7 @@ function uint8ArrayToBase64(bytes: Uint8Array): string {
   return btoa(parts.join(''))
 }
 
-async function parseIncomingRequest(
+export async function parseIncomingRequest(
   request: Request,
 ): Promise<ParsedRequest | Response> {
   const contentType = (request.headers.get('content-type') ?? '').toLowerCase()
@@ -289,7 +290,7 @@ async function fetchInnertubePlayer(
   return (await res.json()) as InnertubePlayerResponse
 }
 
-async function fetchYouTubeOEmbedTitle(
+export async function fetchYouTubeOEmbedTitle(
   url: string,
   signal?: AbortSignal,
 ): Promise<string | null> {
@@ -570,16 +571,48 @@ const GEMINI_TRANSCRIBE_MODELS = [
   'gemini-3.5-flash-lite',
 ] as const
 
+const GEMINI_SEGMENT_GENERATION_CONFIG = {
+  mediaResolution: 'MEDIA_RESOLUTION_LOW',
+  responseMimeType: 'application/json',
+  responseSchema: {
+    type: 'OBJECT',
+    properties: {
+      segments: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: {
+            startSec: { type: 'NUMBER' },
+            endSec: { type: 'NUMBER' },
+            text: { type: 'STRING' },
+          },
+          required: ['startSec', 'endSec', 'text'],
+        },
+      },
+    },
+    required: ['segments'],
+  },
+} as const
+
 async function transcribeYouTubeWithGemini(
   url: string,
   language: TranscribeLanguage,
   signal?: AbortSignal,
-): Promise<{ text: string; provider: string }> {
+): Promise<{
+  segments?: Array<RawSegment>
+  plainText?: string
+  provider: string
+}> {
   const apiKey = env.GEMINI_API_KEY
   if (!apiKey) throw new Error('Gemini API key is not configured')
 
   const { label } = LANGUAGE_REGISTRY[language]
-  const prompt = [
+  const structuredPrompt = [
+    `Transcribe the spoken ${label} audio from this YouTube video verbatim with natural punctuation.`,
+    'Split the transcript into short timed phrase or sentence segments suitable for synced playback, each with startSec, endSec (in seconds), and text.',
+    'Do not translate, summarize, or add commentary.',
+  ].join(' ')
+  const plainPrompt = [
     `Transcribe the spoken ${label} audio from this YouTube video verbatim.`,
     'Include accurate punctuation and natural paragraph breaks.',
     'Do not translate, summarize, add timestamps, or include commentary.',
@@ -588,8 +621,8 @@ async function transcribeYouTubeWithGemini(
 
   const errors: Array<string> = []
 
-  for (const model of GEMINI_TRANSCRIBE_MODELS) {
-    const res = await fetch(
+  const requestModel = (model: string, structured: boolean) =>
+    fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
       {
         method: 'POST',
@@ -597,13 +630,28 @@ async function transcribeYouTubeWithGemini(
         body: JSON.stringify({
           contents: [
             {
-              parts: [{ fileData: { fileUri: url } }, { text: prompt }],
+              parts: [
+                { fileData: { fileUri: url } },
+                { text: structured ? structuredPrompt : plainPrompt },
+              ],
             },
           ],
+          ...(structured
+            ? { generationConfig: GEMINI_SEGMENT_GENERATION_CONFIG }
+            : {}),
         }),
         signal,
       },
     )
+
+  for (const model of GEMINI_TRANSCRIBE_MODELS) {
+    let usedStructured = true
+    let res = await requestModel(model, true)
+
+    if (res.status === 400) {
+      usedStructured = false
+      res = await requestModel(model, false)
+    }
 
     if (!res.ok) {
       const detail = await res.text().catch(() => '')
@@ -620,17 +668,21 @@ async function transcribeYouTubeWithGemini(
       }>
     }
 
-    const text = (json.candidates?.[0]?.content?.parts ?? [])
+    const rawText = (json.candidates?.[0]?.content?.parts ?? [])
       .map((p) => (typeof p.text === 'string' ? p.text : ''))
       .join('')
       .trim()
 
-    if (!text) {
+    if (!rawText) {
       errors.push(`${model}: empty transcript`)
       continue
     }
 
-    return { text, provider: model }
+    if (usedStructured) {
+      const parsed = parseGeminiSegments(rawText)
+      return { ...parsed, provider: model }
+    }
+    return { plainText: rawText, provider: model }
   }
 
   throw new Error(`Gemini transcription failed: ${errors.join('; ')}`)
@@ -783,7 +835,7 @@ async function finalizeTranscript(opts: {
   }
 }
 
-async function runYouTubePipeline(
+export async function runYouTubePipeline(
   input: Extract<ParsedRequest, { kind: 'youtube' }>,
   aiBinding: Ai | undefined,
   emit: (event: TranscribeEvent) => void,
@@ -921,7 +973,8 @@ async function runYouTubePipeline(
       kind: 'youtube',
       url: input.url,
       videoId: input.videoId,
-      plainText: gemini.text,
+      rawSegments: gemini.segments,
+      plainText: gemini.plainText,
       cleanPunctuation: input.cleanPunctuation,
       emit,
     })
@@ -957,7 +1010,7 @@ async function runYouTubePipeline(
   )
 }
 
-async function runAudioPipeline(
+export async function runAudioPipeline(
   input: Extract<ParsedRequest, { kind: 'audio' }>,
   aiBinding: Ai | undefined,
   emit: (event: TranscribeEvent) => void,

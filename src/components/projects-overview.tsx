@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import {
+  AlertCircleIcon,
   CopyIcon,
   FileAudioIcon,
+  Loader2Icon,
   MoreHorizontal,
   PlusIcon,
   Trash2,
@@ -120,6 +122,11 @@ export function ProjectsOverview() {
 function ProjectCard({ project }: { project: Project }) {
   const page = pageSize(project.doc)
   const text = getText(project.pt, 0, 200)
+  const importJob = project.importJob
+  const isImporting =
+    importJob?.status === 'queued' || importJob?.status === 'running'
+  const isImportFailed = importJob?.status === 'failed'
+  const stageLabel = importJob?.stageDetail || 'Transcribing...'
 
   return (
     <div className="group relative overflow-hidden rounded-xl border bg-card shadow-xs transition-shadow hover:shadow-md">
@@ -139,14 +146,43 @@ function ProjectCard({ project }: { project: Project }) {
               width: (THUMBNAIL_HEIGHT * page.width) / page.height,
             }}
           >
-            {text}
+            {isImporting ? (
+              <div className="flex h-full flex-col items-center justify-center gap-1.5 px-1 text-center font-sans">
+                <Loader2Icon className="size-5 animate-spin text-[var(--brand)]" />
+                <span className="line-clamp-2 text-[10px] leading-tight text-muted-foreground">
+                  {stageLabel}
+                </span>
+              </div>
+            ) : isImportFailed ? (
+              <div className="flex h-full flex-col items-center justify-center gap-1.5 px-1 text-center font-sans">
+                <AlertCircleIcon className="size-5 text-destructive" />
+                <span className="text-[10px] font-medium leading-tight text-destructive">
+                  Import failed
+                </span>
+              </div>
+            ) : (
+              text
+            )}
           </div>
         </div>
         <div className="border-t px-3 py-2 pr-10">
           <div className="truncate text-sm font-medium">{project.title}</div>
-          <div className="text-xs text-muted-foreground">
-            Edited {timeAgo(project.lastUpdated)}
-          </div>
+          {isImporting ? (
+            <div className="truncate text-xs text-muted-foreground">
+              {stageLabel}
+            </div>
+          ) : isImportFailed ? (
+            <div
+              className="truncate text-xs text-destructive"
+              title={importJob.error}
+            >
+              {importJob.error || 'Import failed'}
+            </div>
+          ) : (
+            <div className="text-xs text-muted-foreground">
+              Edited {timeAgo(project.lastUpdated)}
+            </div>
+          )}
         </div>
       </Link>
       <DropdownMenu>

@@ -28,7 +28,13 @@
   // tells a user's other tabs and devices when a sync changed something
   // (see src/lib/sync/room.ts)
   "durable_objects": {
-    "bindings": [{ "name": "SYNC_ROOM", "class_name": "SyncRoom" }],
+    "bindings": [
+      { "name": "SYNC_ROOM", "class_name": "SyncRoom" },
+      { "name": "TRANSCRIBE_JOB", "class_name": "TranscribeJob" },
+    ],
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SyncRoom"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["SyncRoom"] },
+    { "tag": "v2", "new_sqlite_classes": ["TranscribeJob"] },
+  ],
 }

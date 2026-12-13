@@ -21,6 +21,15 @@ export const TRANSCRIBE_STAGES = [
 ] as const
 export type TranscribeStage = (typeof TRANSCRIBE_STAGES)[number]
 
+export const IMPORT_JOB_STATUSES = [
+  'queued',
+  'running',
+  'done',
+  'failed',
+  'cancelled',
+] as const
+export type ImportJobStatus = (typeof IMPORT_JOB_STATUSES)[number]
+
 export const MAX_AUDIO_BYTES = 24 * 1024 * 1024
 
 export interface LanguageTranscribeConfig {
@@ -110,6 +119,31 @@ export interface TranscriptResult {
   source: ProjectSource
 }
 
+export interface ProjectImportJob {
+  jobId: string
+  status: 'queued' | 'running' | 'failed'
+  stage?: TranscribeStage
+  stageDetail?: string
+  error?: string
+  kind: 'youtube' | 'audio'
+  url?: string
+  language: TranscribeLanguage
+}
+
+export interface ImportJobSnapshot {
+  jobId: string
+  status: ImportJobStatus
+  stage?: TranscribeStage
+  stageDetail?: string
+  title: string
+  kind: 'youtube' | 'audio'
+  url?: string
+  language: TranscribeLanguage
+  result?: TranscriptResult
+  error?: string
+  updatedAt: number
+}
+
 export type TranscribeEvent =
   | { type: 'stage'; stage: TranscribeStage; detail?: string }
   | { type: 'result'; result: TranscriptResult }
@@ -133,6 +167,17 @@ export const projectSourceSchema = z.object({
   method: z.enum(TRANSCRIBE_METHODS),
   provider: z.string().max(100).optional(),
   segments: z.array(transcriptSegmentSchema).optional(),
+})
+
+export const projectImportJobSchema = z.object({
+  jobId: z.string().min(1).max(64),
+  status: z.enum(['queued', 'running', 'failed']),
+  stage: z.enum(TRANSCRIBE_STAGES).optional(),
+  stageDetail: z.string().max(200).optional(),
+  error: z.string().max(1000).optional(),
+  kind: z.enum(['youtube', 'audio']),
+  url: z.string().max(2048).optional(),
+  language: z.enum(TRANSCRIBE_LANGUAGES),
 })
 
 export const youtubeRequestSchema = z.object({
