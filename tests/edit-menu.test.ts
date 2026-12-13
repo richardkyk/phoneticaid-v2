@@ -13,6 +13,7 @@ import type {
 import { spanRect } from '@/lib/geometry'
 import type { WritingMode } from '@/lib/geometry'
 import { buildLayout } from '@/lib/layout'
+import { extractStyleRuns } from '@/lib/piece-table'
 import type { PieceTable } from '@/lib/piece-table'
 import { parseLexicon, useLexiconStore } from '@/lib/hsk'
 import { useCameraStore } from '@/lib/stores/camera-store'
@@ -836,6 +837,8 @@ describe('EditMenu selection actions', () => {
       'Cut',
       'Copy',
       'Paste',
+      'Bold',
+      'Color',
       'Translate',
       'Dictionary',
       'Select All',
@@ -848,9 +851,87 @@ describe('EditMenu selection actions', () => {
       'Cut',
       'Copy',
       'Paste',
+      'Bold',
+      'Color',
       'Dictionary',
       'Select All',
     ])
+  })
+
+  it('toggles Bold from the selection pill while keeping selection and menu active', () => {
+    renderMenu()
+    const boldButton = () =>
+      Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent === 'Bold',
+      )!
+
+    expect(boldButton().getAttribute('aria-pressed')).toBe('false')
+
+    act(() => {
+      boldButton().click()
+    })
+    expect(
+      extractStyleRuns(useProjectsStore.getState().getActiveProject().pt),
+    ).toEqual([{ start: 0, end: 2, bold: true }])
+    expect(boldButton().getAttribute('aria-pressed')).toBe('true')
+    expect(useEditMenuStore.getState().mode).toBe('selection')
+    expect(useCursorStore.getState().getSelection()?.start.index).toBe(0)
+    expect(useCursorStore.getState().getSelection()?.end.index).toBe(2)
+
+    act(() => {
+      boldButton().click()
+    })
+    expect(
+      extractStyleRuns(useProjectsStore.getState().getActiveProject().pt),
+    ).toEqual([])
+    expect(boldButton().getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('toggles the Color swatch bar, applies and clears colors without dropping selection, and returns via Back', () => {
+    renderMenu()
+    const colorButton = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent === 'Color',
+    )!
+
+    act(() => {
+      colorButton.click()
+    })
+
+    const backButton = container.querySelector(
+      'button[aria-label="Back"]',
+    ) as HTMLButtonElement
+    const redButton = container.querySelector(
+      'button[aria-label="Red"]',
+    ) as HTMLButtonElement
+    const defaultButton = container.querySelector(
+      'button[aria-label="Default color"]',
+    ) as HTMLButtonElement
+    expect(backButton).not.toBeNull()
+    expect(redButton).not.toBeNull()
+    expect(defaultButton).not.toBeNull()
+
+    act(() => {
+      redButton.click()
+    })
+    expect(
+      extractStyleRuns(useProjectsStore.getState().getActiveProject().pt),
+    ).toEqual([{ start: 0, end: 2, color: 'red' }])
+    expect(redButton.getAttribute('aria-pressed')).toBe('true')
+    expect(useCursorStore.getState().getSelection()?.end.index).toBe(2)
+
+    act(() => {
+      defaultButton.click()
+    })
+    expect(
+      extractStyleRuns(useProjectsStore.getState().getActiveProject().pt),
+    ).toEqual([])
+    expect(defaultButton.getAttribute('aria-pressed')).toBe('true')
+
+    act(() => {
+      backButton.click()
+    })
+    expect(buttonLabels()).toContain('Bold')
+    expect(buttonLabels()).toContain('Color')
   })
 
   it('Translate action hides menu, clears prior lookup, blurs textarea, and triggers translation', () => {

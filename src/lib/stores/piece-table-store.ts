@@ -11,7 +11,7 @@ import { normalisePosition, Position } from '../layout'
 import { toDisplayScript } from '../script'
 import { mergeStyle, normalizeStyle } from '../text-style'
 import type { TextColor, TextStyle, TextStylePatch } from '../text-style'
-import { currentLayout, useCursorStore } from './cursor-store'
+import { currentLayout, useCursorStore, useSelection } from './cursor-store'
 import { useDocumentStore } from './document-store'
 import { useHistoryStore } from './history-store'
 import { useProjectsStore } from './projects-store'
@@ -76,6 +76,14 @@ export function getActiveTextStyle(
     bold: Boolean(style?.bold),
     color: style?.color ?? null,
   }
+}
+
+export function useActiveTextStyle(): ActiveTextStyle {
+  const pt = useProjectsStore((state) => state.getActiveProject().pt)
+  const selection = useSelection()
+  const index = useCursorStore((state) => state.index)
+  const pendingStyle = useCursorStore((state) => state.pendingStyle)
+  return getActiveTextStyle(pt, selection, index, pendingStyle)
 }
 
 export function extractSelection() {

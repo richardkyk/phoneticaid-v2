@@ -9,7 +9,12 @@ import {
   deleteAtCursor,
   displayedSelection,
   insertAtCursor,
+  setColorSelection,
+  toggleBoldSelection,
+  useActiveTextStyle,
 } from '@/lib/stores/piece-table-store'
+import { styleCssColor, TEXT_COLOR_META, TEXT_COLORS } from '@/lib/text-style'
+import type { TextColor } from '@/lib/text-style'
 import { useProjectsStore } from '@/lib/stores/projects-store'
 import { useLexiconStore } from '@/lib/hsk'
 import { useReadingsStore } from '@/lib/stores/readings-store'
@@ -117,10 +122,13 @@ function OpenEditMenu(props: OpenEditMenuProps) {
 
   const wrapperRef = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
+  const [pickingColor, setPickingColor] = useState(false)
   const [menuSize, setMenuSize] = useState({
     width: DEFAULT_MENU_WIDTH,
     height: DEFAULT_MENU_HEIGHT,
   })
+  const activeStyle = useActiveTextStyle()
+  const showColorBar = mode === 'selection' && pickingColor
 
   const layout = getLayout(pt, document.columns)
   const analysis = getAnalysis(
@@ -130,7 +138,13 @@ function OpenEditMenu(props: OpenEditMenuProps) {
     project.pickedReadings,
   )
 
-  const items: Array<{ label: string; action: () => void; isPaste?: boolean }> =
+  const items: Array<{
+    label: string
+    action: () => void
+    isPaste?: boolean
+    active?: boolean
+    colorDot?: TextColor | null | 'mixed'
+  }> =
     mode === 'caret'
       ? (() => {
           const text = getText(pt)
@@ -175,6 +189,16 @@ function OpenEditMenu(props: OpenEditMenuProps) {
             { label: 'Cut', action: cut },
             { label: 'Copy', action: copy },
             { label: 'Paste', action: () => void paste(), isPaste: true },
+            {
+              label: 'Bold',
+              action: toggleBoldSelection,
+              active: activeStyle.bold,
+            },
+            {
+              label: 'Color',
+              action: () => setPickingColor(true),
+              colorDot: activeStyle.color,
+            },
             ...(translateEnabled
               ? [{ label: 'Translate', action: translateAction }]
               : []),
@@ -187,7 +211,9 @@ function OpenEditMenu(props: OpenEditMenuProps) {
           ]
         })()
 
-  const itemsKey = items.map((item) => item.label).join('|')
+  const itemsKey = showColorBar
+    ? 'color-bar'
+    : items.map((item) => item.label).join('|')
 
   useLayoutEffect(() => {
     const el = menuRef.current
@@ -307,38 +333,114 @@ function OpenEditMenu(props: OpenEditMenuProps) {
         ref={menuRef}
         className="flex max-w-[calc(100vw-16px)] overflow-x-auto overflow-y-hidden rounded-xl bg-neutral-900/95 text-xs font-medium text-white shadow-xl ring-1 ring-white/10 backdrop-blur-md [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
-        {items.map((item, i) => (
-          <button
-            key={item.label}
-            type="button"
-            className={
-              'min-h-10 shrink-0 px-2.5 whitespace-nowrap active:bg-white/20' +
-              (i > 0 ? ' border-l border-white/15' : '')
-            }
-            onPointerDown={() => {
-              // iOS Safari pauses repaints while showing its Paste confirmation
-              // pill, so make our menu invisible (still tappable) before click.
-              if (item.isPaste && wrapperRef.current) {
-                wrapperRef.current.style.opacity = '0'
+        {showColorBar ? (
+          <>
+            <button
+              type="button"
+              aria-label="Back"
+              className="min-h-10 shrink-0 px-2.5 whitespace-nowrap active:bg-white/20"
+              onClick={(e) => {
+                e.stopPropagation()
+                clearEditMenuInteracting()
+                setPickingColor(false)
+              }}
+            >
+              Back
+            </button>
+            <div className="flex items-center gap-1.5 border-l border-white/15 px-2.5">
+              <button
+                type="button"
+                title="Default color"
+                aria-label="Default color"
+                aria-pressed={activeStyle.color === null}
+                className={
+                  'flex size-7 shrink-0 items-center justify-center rounded-full active:bg-white/20' +
+                  (activeStyle.color === null ? ' ring-2 ring-white' : '')
+                }
+                onClick={(e) => {
+                  e.stopPropagation()
+                  clearEditMenuInteracting()
+                  setColorSelection(null)
+                }}
+              >
+                <span
+                  className="size-4 rounded-full border border-white/50 bg-neutral-950"
+                  aria-hidden="true"
+                />
+              </button>
+              {TEXT_COLORS.map((color) => {
+                const meta = TEXT_COLOR_META[color]
+                const selected = activeStyle.color === color
+                return (
+                  <button
+                    key={color}
+                    type="button"
+                    title={meta.label}
+                    aria-label={meta.label}
+                    aria-pressed={selected}
+                    className={
+                      'flex size-7 shrink-0 items-center justify-center rounded-full active:bg-white/20' +
+                      (selected ? ' ring-2 ring-white' : '')
+                    }
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      clearEditMenuInteracting()
+                      setColorSelection(color)
+                    }}
+                  >
+                    <span
+                      className="size-4 rounded-full ring-1 ring-white/25"
+                      style={{ backgroundColor: styleCssColor(color) }}
+                      aria-hidden="true"
+                    />
+                  </button>
+                )
+              })}
+            </div>
+          </>
+        ) : (
+          items.map((item, i) => (
+            <button
+              key={item.label}
+              type="button"
+              aria-pressed={item.active !== undefined ? item.active : undefined}
+              className={
+                'flex min-h-10 shrink-0 items-center gap-1.5 px-2.5 whitespace-nowrap active:bg-white/20' +
+                (i > 0 ? ' border-l border-white/15' : '') +
+                (item.active ? ' bg-white/20 font-bold' : '')
               }
-            }}
-            onPointerCancel={() => {
-              if (item.isPaste && wrapperRef.current) {
-                wrapperRef.current.style.opacity = ''
-              }
-            }}
-            onClick={(e) => {
-              e.stopPropagation()
-              clearEditMenuInteracting()
-              if (item.isPaste) {
-                flushSync(() => useEditMenuStore.getState().hide())
-              }
-              item.action()
-            }}
-          >
-            {item.label}
-          </button>
-        ))}
+              onPointerDown={() => {
+                // iOS Safari pauses repaints while showing its Paste confirmation
+                // pill, so make our menu invisible (still tappable) before click.
+                if (item.isPaste && wrapperRef.current) {
+                  wrapperRef.current.style.opacity = '0'
+                }
+              }}
+              onPointerCancel={() => {
+                if (item.isPaste && wrapperRef.current) {
+                  wrapperRef.current.style.opacity = ''
+                }
+              }}
+              onClick={(e) => {
+                e.stopPropagation()
+                clearEditMenuInteracting()
+                if (item.isPaste) {
+                  flushSync(() => useEditMenuStore.getState().hide())
+                }
+                item.action()
+              }}
+            >
+              {item.colorDot && item.colorDot !== 'mixed' && (
+                <span
+                  className="size-2.5 rounded-full ring-1 ring-white/40"
+                  style={{ backgroundColor: styleCssColor(item.colorDot) }}
+                  aria-hidden="true"
+                />
+              )}
+              {item.label}
+            </button>
+          ))
+        )}
       </div>
       <div
         aria-hidden

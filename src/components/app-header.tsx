@@ -8,9 +8,10 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from './ui/dropdown-menu'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from './ui/button'
 import {
+  BoldIcon,
   CheckIcon,
   ChevronsUpDownIcon,
   EyeIcon,
@@ -24,9 +25,15 @@ import {
 } from 'lucide-react'
 import { useDocumentStore } from '@/lib/stores/document-store'
 import { useHistoryStore } from '@/lib/stores/history-store'
+import {
+  setColorSelection,
+  toggleBoldSelection,
+  useActiveTextStyle,
+} from '@/lib/stores/piece-table-store'
 import { useProjectsStore } from '@/lib/stores/projects-store'
 import { useRevealStore } from '@/lib/stores/reveal-store'
 import { useUiStore } from '@/lib/stores/ui-store'
+import { styleCssColor, TEXT_COLOR_META, TEXT_COLORS } from '@/lib/text-style'
 import { cn } from '@/lib/utils'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { AccountMenu } from './account-menu'
@@ -93,7 +100,38 @@ export function AppHeader() {
 function DesktopQuickActions() {
   const pastLength = useHistoryStore((state) => state.past.length)
   const futureLength = useHistoryStore((state) => state.future.length)
+  const activeStyle = useActiveTextStyle()
+  const [colorMenuOpen, setColorMenuOpen] = useState(false)
+  const colorMenuRef = useRef<HTMLDivElement>(null)
   const keepFocus = (e: React.SyntheticEvent) => e.preventDefault()
+
+  useEffect(() => {
+    if (!colorMenuOpen) return
+    const handlePointerDown = (e: PointerEvent) => {
+      if (!colorMenuRef.current?.contains(e.target as Node)) {
+        setColorMenuOpen(false)
+      }
+    }
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setColorMenuOpen(false)
+    }
+    document.addEventListener('pointerdown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [colorMenuOpen])
+
+  const colorBarStyle =
+    activeStyle.color && activeStyle.color !== 'mixed'
+      ? { backgroundColor: styleCssColor(activeStyle.color) }
+      : activeStyle.color === 'mixed'
+        ? {
+            backgroundImage:
+              'linear-gradient(90deg, var(--text-color-red), var(--text-color-blue), var(--text-color-green))',
+          }
+        : { backgroundColor: 'var(--ink)' }
 
   return (
     <>
@@ -121,6 +159,107 @@ function DesktopQuickActions() {
       >
         <RedoIcon />
       </Button>
+      <Separator
+        orientation="vertical"
+        className="mx-1 data-[orientation=vertical]:h-4"
+      />
+      <Button
+        variant={activeStyle.bold ? 'secondary' : 'ghost'}
+        size="icon-sm"
+        title="Bold"
+        aria-label="Bold"
+        aria-pressed={activeStyle.bold}
+        className={cn('shadow-none', activeStyle.bold && 'text-[var(--brand)]')}
+        onPointerDown={keepFocus}
+        onMouseDown={keepFocus}
+        onClick={toggleBoldSelection}
+      >
+        <BoldIcon className="size-4" />
+      </Button>
+      <div ref={colorMenuRef} className="relative">
+        <Button
+          variant={colorMenuOpen ? 'secondary' : 'ghost'}
+          size="icon-sm"
+          title="Text color"
+          aria-label="Text color"
+          aria-expanded={colorMenuOpen}
+          aria-haspopup="true"
+          className="shadow-none"
+          onPointerDown={keepFocus}
+          onMouseDown={keepFocus}
+          onClick={() => setColorMenuOpen((open) => !open)}
+        >
+          <span className="flex flex-col items-center leading-none">
+            <span className="text-[13px] font-semibold">A</span>
+            <span
+              className="mt-0.5 h-0.5 w-3.5 rounded-full"
+              style={colorBarStyle}
+              aria-hidden="true"
+            />
+          </span>
+        </Button>
+        {colorMenuOpen && (
+          <div
+            role="group"
+            aria-label="Text color options"
+            className="absolute right-0 top-full z-50 mt-1 flex items-center gap-1.5 rounded-md border bg-popover p-1.5 text-popover-foreground shadow-md"
+          >
+            <button
+              type="button"
+              title="Default color"
+              aria-label="Default color"
+              aria-pressed={activeStyle.color === null}
+              onPointerDown={keepFocus}
+              onMouseDown={keepFocus}
+              onClick={() => {
+                setColorSelection(null)
+                setColorMenuOpen(false)
+              }}
+              className={cn(
+                'flex size-6 items-center justify-center rounded-full transition-transform hover:scale-110',
+                activeStyle.color === null &&
+                  'ring-2 ring-[var(--brand)] ring-offset-1 ring-offset-popover',
+              )}
+            >
+              <span
+                className="size-4 rounded-full border border-foreground/25"
+                style={{ backgroundColor: 'var(--ink)' }}
+                aria-hidden="true"
+              />
+            </button>
+            {TEXT_COLORS.map((color) => {
+              const meta = TEXT_COLOR_META[color]
+              const selected = activeStyle.color === color
+              return (
+                <button
+                  key={color}
+                  type="button"
+                  title={meta.label}
+                  aria-label={meta.label}
+                  aria-pressed={selected}
+                  onPointerDown={keepFocus}
+                  onMouseDown={keepFocus}
+                  onClick={() => {
+                    setColorSelection(color)
+                    setColorMenuOpen(false)
+                  }}
+                  className={cn(
+                    'flex size-6 items-center justify-center rounded-full transition-transform hover:scale-110',
+                    selected &&
+                      'ring-2 ring-[var(--brand)] ring-offset-1 ring-offset-popover',
+                  )}
+                >
+                  <span
+                    className="size-4 rounded-full ring-1 ring-black/10 dark:ring-white/15"
+                    style={{ backgroundColor: styleCssColor(color) }}
+                    aria-hidden="true"
+                  />
+                </button>
+              )
+            })}
+          </div>
+        )}
+      </div>
       <Separator
         orientation="vertical"
         className="mx-1 data-[orientation=vertical]:h-4"
