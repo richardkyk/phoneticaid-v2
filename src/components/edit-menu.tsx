@@ -10,11 +10,14 @@ import {
   displayedSelection,
   insertAtCursor,
   setColorSelection,
+  setHighlightSelection,
   toggleBoldSelection,
+  toggleDotSelection,
+  toggleUnderlineSelection,
   useActiveTextStyle,
 } from '@/lib/stores/piece-table-store'
-import { styleCssColor, TEXT_COLOR_META, TEXT_COLORS } from '@/lib/text-style'
-import type { TextColor } from '@/lib/text-style'
+import { highlightSwatchCssColor, styleCssColor } from '@/lib/text-style'
+import type { HighlightColor, TextColor } from '@/lib/text-style'
 import { useProjectsStore } from '@/lib/stores/projects-store'
 import { useLexiconStore } from '@/lib/hsk'
 import { useReadingsStore } from '@/lib/stores/readings-store'
@@ -34,6 +37,7 @@ import {
 import { MOBILE_HEADER_HEIGHT } from '@/lib/mobile-chrome'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { isLookedUp } from './dictionary-card'
+import { HighlightSwatches, TextColorSwatches } from './formatting-controls'
 import { selectableIndexAtCaret, selectWordAtCaret } from './touch-gestures'
 
 // Clearance from the text so the menu never overlaps selection handles (44px
@@ -122,13 +126,13 @@ function OpenEditMenu(props: OpenEditMenuProps) {
 
   const wrapperRef = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
-  const [pickingColor, setPickingColor] = useState(false)
+  const [subMenu, setSubMenu] = useState<'main' | 'color' | 'highlight'>('main')
   const [menuSize, setMenuSize] = useState({
     width: DEFAULT_MENU_WIDTH,
     height: DEFAULT_MENU_HEIGHT,
   })
   const activeStyle = useActiveTextStyle()
-  const showColorBar = mode === 'selection' && pickingColor
+  const activeSubMenu = mode === 'selection' ? subMenu : 'main'
 
   const layout = getLayout(pt, document.columns)
   const analysis = getAnalysis(
@@ -144,6 +148,7 @@ function OpenEditMenu(props: OpenEditMenuProps) {
     isPaste?: boolean
     active?: boolean
     colorDot?: TextColor | null | 'mixed'
+    highlightDot?: HighlightColor | null | 'mixed'
   }> =
     mode === 'caret'
       ? (() => {
@@ -195,9 +200,24 @@ function OpenEditMenu(props: OpenEditMenuProps) {
               active: activeStyle.bold,
             },
             {
+              label: 'Underline',
+              action: toggleUnderlineSelection,
+              active: activeStyle.underline,
+            },
+            {
+              label: 'Dot',
+              action: toggleDotSelection,
+              active: activeStyle.dot,
+            },
+            {
               label: 'Color',
-              action: () => setPickingColor(true),
+              action: () => setSubMenu('color'),
               colorDot: activeStyle.color,
+            },
+            {
+              label: 'Highlight',
+              action: () => setSubMenu('highlight'),
+              highlightDot: activeStyle.highlight,
             },
             ...(translateEnabled
               ? [{ label: 'Translate', action: translateAction }]
@@ -211,9 +231,10 @@ function OpenEditMenu(props: OpenEditMenuProps) {
           ]
         })()
 
-  const itemsKey = showColorBar
-    ? 'color-bar'
-    : items.map((item) => item.label).join('|')
+  const itemsKey =
+    activeSubMenu !== 'main'
+      ? `submenu-${activeSubMenu}`
+      : items.map((item) => item.label).join('|')
 
   useLayoutEffect(() => {
     const el = menuRef.current
@@ -333,7 +354,7 @@ function OpenEditMenu(props: OpenEditMenuProps) {
         ref={menuRef}
         className="flex max-w-[calc(100vw-16px)] overflow-x-auto overflow-y-hidden rounded-xl bg-neutral-900/95 text-xs font-medium text-white shadow-xl ring-1 ring-white/10 backdrop-blur-md [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
-        {showColorBar ? (
+        {activeSubMenu !== 'main' ? (
           <>
             <button
               type="button"
@@ -342,60 +363,35 @@ function OpenEditMenu(props: OpenEditMenuProps) {
               onClick={(e) => {
                 e.stopPropagation()
                 clearEditMenuInteracting()
-                setPickingColor(false)
+                setSubMenu('main')
               }}
             >
               Back
             </button>
-            <div className="flex items-center gap-1.5 border-l border-white/15 px-2.5">
-              <button
-                type="button"
-                title="Default color"
-                aria-label="Default color"
-                aria-pressed={activeStyle.color === null}
-                className={
-                  'flex size-7 shrink-0 items-center justify-center rounded-full active:bg-white/20' +
-                  (activeStyle.color === null ? ' ring-2 ring-white' : '')
-                }
-                onClick={(e) => {
-                  e.stopPropagation()
-                  clearEditMenuInteracting()
-                  setColorSelection(null)
-                }}
-              >
-                <span
-                  className="size-4 rounded-full border border-white/50 bg-neutral-950"
-                  aria-hidden="true"
+            <div className="flex items-center gap-1 border-l border-white/15 px-2.5">
+              {activeSubMenu === 'color' ? (
+                <TextColorSwatches
+                  value={activeStyle.color}
+                  surface="dark"
+                  buttonClassName="size-7"
+                  onSelect={(color, e) => {
+                    e.stopPropagation()
+                    clearEditMenuInteracting()
+                    setColorSelection(color)
+                  }}
                 />
-              </button>
-              {TEXT_COLORS.map((color) => {
-                const meta = TEXT_COLOR_META[color]
-                const selected = activeStyle.color === color
-                return (
-                  <button
-                    key={color}
-                    type="button"
-                    title={meta.label}
-                    aria-label={meta.label}
-                    aria-pressed={selected}
-                    className={
-                      'flex size-7 shrink-0 items-center justify-center rounded-full active:bg-white/20' +
-                      (selected ? ' ring-2 ring-white' : '')
-                    }
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      clearEditMenuInteracting()
-                      setColorSelection(color)
-                    }}
-                  >
-                    <span
-                      className="size-4 rounded-full ring-1 ring-white/25"
-                      style={{ backgroundColor: styleCssColor(color) }}
-                      aria-hidden="true"
-                    />
-                  </button>
-                )
-              })}
+              ) : (
+                <HighlightSwatches
+                  value={activeStyle.highlight}
+                  surface="dark"
+                  buttonClassName="size-7"
+                  onSelect={(color, e) => {
+                    e.stopPropagation()
+                    clearEditMenuInteracting()
+                    setHighlightSelection(color)
+                  }}
+                />
+              )}
             </div>
           </>
         ) : (
@@ -434,6 +430,15 @@ function OpenEditMenu(props: OpenEditMenuProps) {
                 <span
                   className="size-2.5 rounded-full ring-1 ring-white/40"
                   style={{ backgroundColor: styleCssColor(item.colorDot) }}
+                  aria-hidden="true"
+                />
+              )}
+              {item.highlightDot && item.highlightDot !== 'mixed' && (
+                <span
+                  className="size-2.5 rounded-full ring-1 ring-white/40"
+                  style={{
+                    backgroundColor: highlightSwatchCssColor(item.highlightDot),
+                  }}
                   aria-hidden="true"
                 />
               )}

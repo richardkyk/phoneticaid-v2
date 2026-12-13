@@ -16,27 +16,37 @@ import {
   ChevronsUpDownIcon,
   EyeIcon,
   EyeOffIcon,
+  HighlighterIcon,
   LayoutGridIcon,
   PanelRightIcon,
   PencilIcon,
   PlusIcon,
   RedoIcon,
+  UnderlineIcon,
   UndoIcon,
 } from 'lucide-react'
 import { useDocumentStore } from '@/lib/stores/document-store'
 import { useHistoryStore } from '@/lib/stores/history-store'
 import {
   setColorSelection,
+  setHighlightSelection,
   toggleBoldSelection,
+  toggleDotSelection,
+  toggleUnderlineSelection,
   useActiveTextStyle,
 } from '@/lib/stores/piece-table-store'
 import { useProjectsStore } from '@/lib/stores/projects-store'
 import { useRevealStore } from '@/lib/stores/reveal-store'
 import { useUiStore } from '@/lib/stores/ui-store'
-import { styleCssColor, TEXT_COLOR_META, TEXT_COLORS } from '@/lib/text-style'
+import { highlightSwatchCssColor, styleCssColor } from '@/lib/text-style'
 import { cn } from '@/lib/utils'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { AccountMenu } from './account-menu'
+import {
+  EmphasisDotIcon,
+  HighlightSwatches,
+  TextColorSwatches,
+} from './formatting-controls'
 import { PrintButton, ThemeMenu } from './toolbar'
 
 export function AppHeader() {
@@ -101,19 +111,19 @@ function DesktopQuickActions() {
   const pastLength = useHistoryStore((state) => state.past.length)
   const futureLength = useHistoryStore((state) => state.future.length)
   const activeStyle = useActiveTextStyle()
-  const [colorMenuOpen, setColorMenuOpen] = useState(false)
-  const colorMenuRef = useRef<HTMLDivElement>(null)
+  const [openMenu, setOpenMenu] = useState<'color' | 'highlight' | null>(null)
+  const popoverGroupRef = useRef<HTMLDivElement>(null)
   const keepFocus = (e: React.SyntheticEvent) => e.preventDefault()
 
   useEffect(() => {
-    if (!colorMenuOpen) return
+    if (!openMenu) return
     const handlePointerDown = (e: PointerEvent) => {
-      if (!colorMenuRef.current?.contains(e.target as Node)) {
-        setColorMenuOpen(false)
+      if (!popoverGroupRef.current?.contains(e.target as Node)) {
+        setOpenMenu(null)
       }
     }
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setColorMenuOpen(false)
+      if (e.key === 'Escape') setOpenMenu(null)
     }
     document.addEventListener('pointerdown', handlePointerDown)
     document.addEventListener('keydown', handleKeyDown)
@@ -121,7 +131,7 @@ function DesktopQuickActions() {
       document.removeEventListener('pointerdown', handlePointerDown)
       document.removeEventListener('keydown', handleKeyDown)
     }
-  }, [colorMenuOpen])
+  }, [openMenu])
 
   const colorBarStyle =
     activeStyle.color && activeStyle.color !== 'mixed'
@@ -132,6 +142,16 @@ function DesktopQuickActions() {
               'linear-gradient(90deg, var(--text-color-red), var(--text-color-blue), var(--text-color-green))',
           }
         : { backgroundColor: 'var(--ink)' }
+
+  const highlightBarStyle =
+    activeStyle.highlight && activeStyle.highlight !== 'mixed'
+      ? { backgroundColor: highlightSwatchCssColor(activeStyle.highlight) }
+      : activeStyle.highlight === 'mixed'
+        ? {
+            backgroundImage:
+              'linear-gradient(90deg, var(--highlight-swatch-yellow), var(--highlight-swatch-green), var(--highlight-swatch-blue))',
+          }
+        : { backgroundColor: 'var(--border)' }
 
   return (
     <>
@@ -176,89 +196,120 @@ function DesktopQuickActions() {
       >
         <BoldIcon className="size-4" />
       </Button>
-      <div ref={colorMenuRef} className="relative">
-        <Button
-          variant={colorMenuOpen ? 'secondary' : 'ghost'}
-          size="icon-sm"
-          title="Text color"
-          aria-label="Text color"
-          aria-expanded={colorMenuOpen}
-          aria-haspopup="true"
-          className="shadow-none"
-          onPointerDown={keepFocus}
-          onMouseDown={keepFocus}
-          onClick={() => setColorMenuOpen((open) => !open)}
-        >
-          <span className="flex flex-col items-center leading-none">
-            <span className="text-[13px] font-semibold">A</span>
-            <span
-              className="mt-0.5 h-0.5 w-3.5 rounded-full"
-              style={colorBarStyle}
-              aria-hidden="true"
-            />
-          </span>
-        </Button>
-        {colorMenuOpen && (
-          <div
-            role="group"
-            aria-label="Text color options"
-            className="absolute right-0 top-full z-50 mt-1 flex items-center gap-1.5 rounded-md border bg-popover p-1.5 text-popover-foreground shadow-md"
+      <Button
+        variant={activeStyle.underline ? 'secondary' : 'ghost'}
+        size="icon-sm"
+        title="Underline"
+        aria-label="Underline"
+        aria-pressed={activeStyle.underline}
+        className={cn(
+          'shadow-none',
+          activeStyle.underline && 'text-[var(--brand)]',
+        )}
+        onPointerDown={keepFocus}
+        onMouseDown={keepFocus}
+        onClick={toggleUnderlineSelection}
+      >
+        <UnderlineIcon className="size-4" />
+      </Button>
+      <Button
+        variant={activeStyle.dot ? 'secondary' : 'ghost'}
+        size="icon-sm"
+        title="Emphasis dot"
+        aria-label="Emphasis dot"
+        aria-pressed={activeStyle.dot}
+        className={cn('shadow-none', activeStyle.dot && 'text-[var(--brand)]')}
+        onPointerDown={keepFocus}
+        onMouseDown={keepFocus}
+        onClick={toggleDotSelection}
+      >
+        <EmphasisDotIcon className="size-4" />
+      </Button>
+      <div ref={popoverGroupRef} className="flex items-center gap-0.5">
+        <div className="relative">
+          <Button
+            variant={openMenu === 'color' ? 'secondary' : 'ghost'}
+            size="icon-sm"
+            title="Text color"
+            aria-label="Text color"
+            aria-expanded={openMenu === 'color'}
+            aria-haspopup="true"
+            className="shadow-none"
+            onPointerDown={keepFocus}
+            onMouseDown={keepFocus}
+            onClick={() =>
+              setOpenMenu((prev) => (prev === 'color' ? null : 'color'))
+            }
           >
-            <button
-              type="button"
-              title="Default color"
-              aria-label="Default color"
-              aria-pressed={activeStyle.color === null}
-              onPointerDown={keepFocus}
-              onMouseDown={keepFocus}
-              onClick={() => {
-                setColorSelection(null)
-                setColorMenuOpen(false)
-              }}
-              className={cn(
-                'flex size-6 items-center justify-center rounded-full transition-transform hover:scale-110',
-                activeStyle.color === null &&
-                  'ring-2 ring-[var(--brand)] ring-offset-1 ring-offset-popover',
-              )}
-            >
+            <span className="flex flex-col items-center leading-none">
+              <span className="text-[13px] font-semibold">A</span>
               <span
-                className="size-4 rounded-full border border-foreground/25"
-                style={{ backgroundColor: 'var(--ink)' }}
+                className="mt-0.5 h-0.5 w-3.5 rounded-full"
+                style={colorBarStyle}
                 aria-hidden="true"
               />
-            </button>
-            {TEXT_COLORS.map((color) => {
-              const meta = TEXT_COLOR_META[color]
-              const selected = activeStyle.color === color
-              return (
-                <button
-                  key={color}
-                  type="button"
-                  title={meta.label}
-                  aria-label={meta.label}
-                  aria-pressed={selected}
-                  onPointerDown={keepFocus}
-                  onMouseDown={keepFocus}
-                  onClick={() => {
-                    setColorSelection(color)
-                    setColorMenuOpen(false)
-                  }}
-                  className={cn(
-                    'flex size-6 items-center justify-center rounded-full transition-transform hover:scale-110',
-                    selected &&
-                      'ring-2 ring-[var(--brand)] ring-offset-1 ring-offset-popover',
-                  )}
-                >
-                  <span
-                    className="size-4 rounded-full ring-1 ring-black/10 dark:ring-white/15"
-                    style={{ backgroundColor: styleCssColor(color) }}
-                    aria-hidden="true"
-                  />
-                </button>
-              )
-            })}
-          </div>
-        )}
+            </span>
+          </Button>
+          {openMenu === 'color' && (
+            <div
+              role="group"
+              aria-label="Text color options"
+              className="absolute right-0 top-full z-50 mt-1 flex items-center gap-1 rounded-md border bg-popover p-1.5 text-popover-foreground shadow-md"
+            >
+              <TextColorSwatches
+                value={activeStyle.color}
+                buttonClassName="size-6"
+                onKeepFocus={keepFocus}
+                onSelect={(color) => {
+                  setColorSelection(color)
+                  setOpenMenu(null)
+                }}
+              />
+            </div>
+          )}
+        </div>
+        <div className="relative">
+          <Button
+            variant={openMenu === 'highlight' ? 'secondary' : 'ghost'}
+            size="icon-sm"
+            title="Highlight"
+            aria-label="Highlight"
+            aria-expanded={openMenu === 'highlight'}
+            aria-haspopup="true"
+            className="shadow-none"
+            onPointerDown={keepFocus}
+            onMouseDown={keepFocus}
+            onClick={() =>
+              setOpenMenu((prev) => (prev === 'highlight' ? null : 'highlight'))
+            }
+          >
+            <span className="flex flex-col items-center leading-none">
+              <HighlighterIcon className="size-3.5" />
+              <span
+                className="mt-0.5 h-0.5 w-3.5 rounded-full"
+                style={highlightBarStyle}
+                aria-hidden="true"
+              />
+            </span>
+          </Button>
+          {openMenu === 'highlight' && (
+            <div
+              role="group"
+              aria-label="Highlight options"
+              className="absolute right-0 top-full z-50 mt-1 flex items-center gap-1 rounded-md border bg-popover p-1.5 text-popover-foreground shadow-md"
+            >
+              <HighlightSwatches
+                value={activeStyle.highlight}
+                buttonClassName="size-6"
+                onKeepFocus={keepFocus}
+                onSelect={(color) => {
+                  setHighlightSelection(color)
+                  setOpenMenu(null)
+                }}
+              />
+            </div>
+          )}
+        </div>
       </div>
       <Separator
         orientation="vertical"

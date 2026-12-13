@@ -14,6 +14,7 @@ import {
   SparklesIcon,
   SpeechIcon,
   TypeIcon,
+  UnderlineIcon,
 } from 'lucide-react'
 import { getLayout, paginate } from '@/lib/layout'
 import { cn } from '@/lib/utils'
@@ -35,10 +36,17 @@ import { ScrubField } from './scrub-field'
 import { activeAnalysis, useProjectsStore } from '@/lib/stores/projects-store'
 import {
   setColorSelection,
+  setHighlightSelection,
   toggleBoldSelection,
+  toggleDotSelection,
+  toggleUnderlineSelection,
   useActiveTextStyle,
 } from '@/lib/stores/piece-table-store'
-import { styleCssColor, TEXT_COLOR_META, TEXT_COLORS } from '@/lib/text-style'
+import {
+  EmphasisDotIcon,
+  HighlightSwatches,
+  TextColorSwatches,
+} from './formatting-controls'
 import { Switch } from './ui/switch'
 import { readingThemes, useUiStore } from '@/lib/stores/ui-store'
 import type { ReadingTheme } from '@/lib/stores/ui-store'
@@ -492,7 +500,7 @@ export function TextToolbar() {
       <SettingRow>
         <div className="flex items-center justify-between gap-2">
           <ControlLabel label="Format" />
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1">
             <button
               type="button"
               title="Bold"
@@ -510,59 +518,72 @@ export function TextToolbar() {
             >
               <BoldIcon className="size-3.5" />
             </button>
-            <div
-              role="group"
-              aria-label="Text color"
-              className="flex items-center gap-1"
+            <button
+              type="button"
+              title="Underline"
+              aria-label="Underline"
+              aria-pressed={activeStyle.underline}
+              onPointerDown={keepFocus}
+              onMouseDown={keepFocus}
+              onClick={toggleUnderlineSelection}
+              className={cn(
+                'flex size-7 items-center justify-center rounded-md border text-xs transition-colors',
+                activeStyle.underline
+                  ? 'border-[var(--brand)]/40 bg-[var(--brand)]/12 text-[var(--brand)]'
+                  : 'border-border bg-background text-muted-foreground hover:bg-accent/50 hover:text-foreground',
+              )}
             >
-              <button
-                type="button"
-                title="Default color"
-                aria-label="Default color"
-                aria-pressed={activeStyle.color === null}
-                onPointerDown={keepFocus}
-                onMouseDown={keepFocus}
-                onClick={() => setColorSelection(null)}
-                className={cn(
-                  'flex size-5 items-center justify-center rounded-full transition-transform hover:scale-110',
-                  activeStyle.color === null &&
-                    'ring-2 ring-[var(--brand)] ring-offset-1 ring-offset-background',
-                )}
-              >
-                <span
-                  className="size-4 rounded-full border border-foreground/25"
-                  style={{ backgroundColor: 'var(--ink)' }}
-                  aria-hidden="true"
-                />
-              </button>
-              {TEXT_COLORS.map((color) => {
-                const meta = TEXT_COLOR_META[color]
-                const selected = activeStyle.color === color
-                return (
-                  <button
-                    key={color}
-                    type="button"
-                    title={meta.label}
-                    aria-label={meta.label}
-                    aria-pressed={selected}
-                    onPointerDown={keepFocus}
-                    onMouseDown={keepFocus}
-                    onClick={() => setColorSelection(color)}
-                    className={cn(
-                      'flex size-5 items-center justify-center rounded-full transition-transform hover:scale-110',
-                      selected &&
-                        'ring-2 ring-[var(--brand)] ring-offset-1 ring-offset-background',
-                    )}
-                  >
-                    <span
-                      className="size-4 rounded-full ring-1 ring-black/10 dark:ring-white/15"
-                      style={{ backgroundColor: styleCssColor(color) }}
-                      aria-hidden="true"
-                    />
-                  </button>
-                )
-              })}
-            </div>
+              <UnderlineIcon className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              title="Emphasis dot"
+              aria-label="Emphasis dot"
+              aria-pressed={activeStyle.dot}
+              onPointerDown={keepFocus}
+              onMouseDown={keepFocus}
+              onClick={toggleDotSelection}
+              className={cn(
+                'flex size-7 items-center justify-center rounded-md border text-xs transition-colors',
+                activeStyle.dot
+                  ? 'border-[var(--brand)]/40 bg-[var(--brand)]/12 text-[var(--brand)]'
+                  : 'border-border bg-background text-muted-foreground hover:bg-accent/50 hover:text-foreground',
+              )}
+            >
+              <EmphasisDotIcon className="size-3.5" />
+            </button>
+          </div>
+        </div>
+      </SettingRow>
+      <SettingRow>
+        <div className="flex items-center justify-between gap-2">
+          <ControlLabel label="Text color" />
+          <div
+            role="group"
+            aria-label="Text color"
+            className="flex items-center gap-1"
+          >
+            <TextColorSwatches
+              value={activeStyle.color}
+              onKeepFocus={keepFocus}
+              onSelect={(color) => setColorSelection(color)}
+            />
+          </div>
+        </div>
+      </SettingRow>
+      <SettingRow>
+        <div className="flex items-center justify-between gap-2">
+          <ControlLabel label="Highlight" />
+          <div
+            role="group"
+            aria-label="Highlight"
+            className="flex items-center gap-1"
+          >
+            <HighlightSwatches
+              value={activeStyle.highlight}
+              onKeepFocus={keepFocus}
+              onSelect={(color) => setHighlightSelection(color)}
+            />
           </div>
         </div>
       </SettingRow>

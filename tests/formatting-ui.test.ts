@@ -10,7 +10,12 @@ import {
 } from '@/lib/stores/document-store'
 import { useHistoryStore } from '@/lib/stores/history-store'
 import { useProjectsStore } from '@/lib/stores/projects-store'
-import { TEXT_COLOR_META, TEXT_COLORS } from '@/lib/text-style'
+import {
+  HIGHLIGHT_COLOR_META,
+  HIGHLIGHT_COLORS,
+  TEXT_COLOR_META,
+  TEXT_COLORS,
+} from '@/lib/text-style'
 import { AppHeader } from '@/components/app-header'
 import { TextToolbar } from '@/components/toolbar'
 
@@ -66,7 +71,7 @@ describe('formatting UI controls', () => {
     ).IS_REACT_ACT_ENVIRONMENT = false
   })
 
-  it('toggles bold and applies text color from AppHeader without dropping focus or selection', () => {
+  it('toggles bold, underline, dot, color, and highlight from AppHeader without dropping focus or selection', () => {
     act(() => {
       root.render(createElement(AppHeader))
     })
@@ -74,12 +79,24 @@ describe('formatting UI controls', () => {
     const boldButton = container.querySelector(
       'button[aria-label="Bold"]',
     ) as HTMLButtonElement
+    const underlineButton = container.querySelector(
+      'button[aria-label="Underline"]',
+    ) as HTMLButtonElement
+    const dotButton = container.querySelector(
+      'button[aria-label="Emphasis dot"]',
+    ) as HTMLButtonElement
     const colorTrigger = container.querySelector(
       'button[aria-label="Text color"]',
     ) as HTMLButtonElement
+    const highlightTrigger = container.querySelector(
+      'button[aria-label="Highlight"]',
+    ) as HTMLButtonElement
     expect(boldButton.title).toBe('Bold')
     expect(boldButton.getAttribute('aria-pressed')).toBe('false')
+    expect(underlineButton.getAttribute('aria-pressed')).toBe('false')
+    expect(dotButton.getAttribute('aria-pressed')).toBe('false')
     expect(colorTrigger.title).toBe('Text color')
+    expect(highlightTrigger.title).toBe('Highlight')
 
     const mouseDown = new MouseEvent('mousedown', {
       bubbles: true,
@@ -90,10 +107,70 @@ describe('formatting UI controls', () => {
 
     act(() => {
       boldButton.click()
+      underlineButton.click()
+      dotButton.click()
     })
-    expect(currentStyles()).toEqual([{ start: 0, end: 2, bold: true }])
+    expect(currentStyles()).toEqual([
+      { start: 0, end: 2, bold: true, underline: true, dot: true },
+    ])
     expect(boldButton.getAttribute('aria-pressed')).toBe('true')
+    expect(underlineButton.getAttribute('aria-pressed')).toBe('true')
+    expect(dotButton.getAttribute('aria-pressed')).toBe('true')
     expect(useCursorStore.getState().getSelection()?.end.index).toBe(2)
+
+    // Opening color popover then highlight popover closes color popover
+    act(() => {
+      colorTrigger.click()
+    })
+    expect(container.querySelector('button[aria-label="Blue"]')).not.toBeNull()
+    act(() => {
+      highlightTrigger.click()
+    })
+    expect(container.querySelector('button[aria-label="Blue"]')).toBeNull()
+    const yellowSwatch = container.querySelector(
+      'button[aria-label="Yellow highlight"]',
+    ) as HTMLButtonElement
+    expect(yellowSwatch).not.toBeNull()
+    expect(yellowSwatch.className).not.toContain('ring-2')
+    expect(yellowSwatch.className).not.toContain('ring-offset')
+
+    act(() => {
+      yellowSwatch.click()
+    })
+    expect(currentStyles()).toEqual([
+      {
+        start: 0,
+        end: 2,
+        bold: true,
+        underline: true,
+        dot: true,
+        highlight: 'yellow',
+      },
+    ])
+    expect(
+      container.querySelector('button[aria-label="Yellow highlight"]'),
+    ).toBeNull()
+
+    // Reopen highlight popover and verify active swatch renders checkmark without outer ring
+    act(() => {
+      highlightTrigger.click()
+    })
+    const activeYellow = container.querySelector(
+      'button[aria-label="Yellow highlight"]',
+    ) as HTMLButtonElement
+    expect(activeYellow.getAttribute('aria-pressed')).toBe('true')
+    expect(activeYellow.querySelector('svg')).not.toBeNull()
+    expect(activeYellow.className).not.toContain('ring-2')
+
+    const noHighlightSwatch = container.querySelector(
+      'button[aria-label="No highlight"]',
+    ) as HTMLButtonElement
+    act(() => {
+      noHighlightSwatch.click()
+    })
+    expect(currentStyles()).toEqual([
+      { start: 0, end: 2, bold: true, underline: true, dot: true },
+    ])
 
     act(() => {
       colorTrigger.click()
@@ -114,25 +191,41 @@ describe('formatting UI controls', () => {
       blueSwatch.click()
     })
     expect(currentStyles()).toEqual([
-      { start: 0, end: 2, bold: true, color: 'blue' },
+      {
+        start: 0,
+        end: 2,
+        bold: true,
+        underline: true,
+        dot: true,
+        color: 'blue',
+      },
     ])
     expect(useCursorStore.getState().getSelection()?.end.index).toBe(2)
     expect(container.querySelector('button[aria-label="Blue"]')).toBeNull()
 
-    // Reopen popover and clear color back to default
+    // Reopen color popover and verify active swatch shows checkmark, then clear back to default
     act(() => {
       colorTrigger.click()
     })
+    const activeBlue = container.querySelector(
+      'button[aria-label="Blue"]',
+    ) as HTMLButtonElement
+    expect(activeBlue.getAttribute('aria-pressed')).toBe('true')
+    expect(activeBlue.querySelector('svg')).not.toBeNull()
+    expect(activeBlue.className).not.toContain('ring-2')
+
     const defaultSwatch = container.querySelector(
       'button[aria-label="Default color"]',
     ) as HTMLButtonElement
     act(() => {
       defaultSwatch.click()
     })
-    expect(currentStyles()).toEqual([{ start: 0, end: 2, bold: true }])
+    expect(currentStyles()).toEqual([
+      { start: 0, end: 2, bold: true, underline: true, dot: true },
+    ])
   })
 
-  it('renders Format controls in TextToolbar and formats selection with accessible state', () => {
+  it('renders Format, Text color, and Highlight controls in TextToolbar with accessible state', () => {
     act(() => {
       root.render(createElement(TextToolbar))
     })
@@ -140,11 +233,26 @@ describe('formatting UI controls', () => {
     const boldButton = container.querySelector(
       'button[aria-label="Bold"]',
     ) as HTMLButtonElement
+    const underlineButton = container.querySelector(
+      'button[aria-label="Underline"]',
+    ) as HTMLButtonElement
+    const dotButton = container.querySelector(
+      'button[aria-label="Emphasis dot"]',
+    ) as HTMLButtonElement
     const defaultSwatch = container.querySelector(
       'button[aria-label="Default color"]',
     ) as HTMLButtonElement
+    const noHighlightSwatch = container.querySelector(
+      'button[aria-label="No highlight"]',
+    ) as HTMLButtonElement
     expect(boldButton).not.toBeNull()
+    expect(underlineButton).not.toBeNull()
+    expect(dotButton).not.toBeNull()
     expect(defaultSwatch.getAttribute('aria-pressed')).toBe('true')
+    expect(defaultSwatch.querySelector('svg')).not.toBeNull()
+    expect(defaultSwatch.className).not.toContain('ring-2')
+    expect(noHighlightSwatch.getAttribute('aria-pressed')).toBe('true')
+    expect(noHighlightSwatch.className).not.toContain('ring-2')
 
     for (const color of TEXT_COLORS) {
       const swatch = container.querySelector(
@@ -152,6 +260,16 @@ describe('formatting UI controls', () => {
       ) as HTMLButtonElement
       expect(swatch).not.toBeNull()
       expect(swatch.getAttribute('aria-pressed')).toBe('false')
+      expect(swatch.className).not.toContain('ring-2')
+    }
+
+    for (const color of HIGHLIGHT_COLORS) {
+      const swatch = container.querySelector(
+        `button[aria-label="${HIGHLIGHT_COLOR_META[color].label} highlight"]`,
+      ) as HTMLButtonElement
+      expect(swatch).not.toBeNull()
+      expect(swatch.getAttribute('aria-pressed')).toBe('false')
+      expect(swatch.className).not.toContain('ring-2')
     }
 
     const mouseDown = new MouseEvent('mousedown', {
@@ -163,21 +281,44 @@ describe('formatting UI controls', () => {
 
     act(() => {
       boldButton.click()
+      underlineButton.click()
+      dotButton.click()
     })
-    expect(currentStyles()).toEqual([{ start: 0, end: 2, bold: true }])
+    expect(currentStyles()).toEqual([
+      { start: 0, end: 2, bold: true, underline: true, dot: true },
+    ])
     expect(boldButton.getAttribute('aria-pressed')).toBe('true')
+    expect(underlineButton.getAttribute('aria-pressed')).toBe('true')
+    expect(dotButton.getAttribute('aria-pressed')).toBe('true')
 
     const greenSwatch = container.querySelector(
       'button[aria-label="Green"]',
     ) as HTMLButtonElement
+    const purpleHighlight = container.querySelector(
+      'button[aria-label="Purple highlight"]',
+    ) as HTMLButtonElement
     act(() => {
       greenSwatch.click()
+      purpleHighlight.click()
     })
     expect(currentStyles()).toEqual([
-      { start: 0, end: 2, bold: true, color: 'green' },
+      {
+        start: 0,
+        end: 2,
+        bold: true,
+        underline: true,
+        dot: true,
+        color: 'green',
+        highlight: 'purple',
+      },
     ])
     expect(greenSwatch.getAttribute('aria-pressed')).toBe('true')
+    expect(greenSwatch.querySelector('svg')).not.toBeNull()
     expect(defaultSwatch.getAttribute('aria-pressed')).toBe('false')
+    expect(defaultSwatch.querySelector('svg')).toBeNull()
+    expect(purpleHighlight.getAttribute('aria-pressed')).toBe('true')
+    expect(purpleHighlight.querySelector('svg')).not.toBeNull()
+    expect(noHighlightSwatch.getAttribute('aria-pressed')).toBe('false')
     expect(useCursorStore.getState().getSelection()?.end.index).toBe(2)
   })
 })

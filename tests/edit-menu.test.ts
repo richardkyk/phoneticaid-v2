@@ -838,7 +838,10 @@ describe('EditMenu selection actions', () => {
       'Copy',
       'Paste',
       'Bold',
+      'Underline',
+      'Dot',
       'Color',
+      'Highlight',
       'Translate',
       'Dictionary',
       'Select All',
@@ -852,7 +855,10 @@ describe('EditMenu selection actions', () => {
       'Copy',
       'Paste',
       'Bold',
+      'Underline',
+      'Dot',
       'Color',
+      'Highlight',
       'Dictionary',
       'Select All',
     ])
@@ -932,6 +938,70 @@ describe('EditMenu selection actions', () => {
     })
     expect(buttonLabels()).toContain('Bold')
     expect(buttonLabels()).toContain('Color')
+  })
+
+  it('toggles Underline, Dot, and Highlight swatch bar while keeping selection active', () => {
+    renderMenu()
+    const findButton = (label: string) =>
+      Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent === label,
+      )!
+
+    act(() => {
+      findButton('Underline').click()
+      findButton('Dot').click()
+    })
+    expect(
+      extractStyleRuns(useProjectsStore.getState().getActiveProject().pt),
+    ).toEqual([{ start: 0, end: 2, underline: true, dot: true }])
+    expect(findButton('Underline').getAttribute('aria-pressed')).toBe('true')
+    expect(findButton('Dot').getAttribute('aria-pressed')).toBe('true')
+    expect(useEditMenuStore.getState().mode).toBe('selection')
+    expect(useCursorStore.getState().getSelection()?.end.index).toBe(2)
+
+    act(() => {
+      findButton('Highlight').click()
+    })
+    const backButton = container.querySelector(
+      'button[aria-label="Back"]',
+    ) as HTMLButtonElement
+    const yellowButton = container.querySelector(
+      'button[aria-label="Yellow highlight"]',
+    ) as HTMLButtonElement
+    const noHighlightButton = container.querySelector(
+      'button[aria-label="No highlight"]',
+    ) as HTMLButtonElement
+    expect(backButton).not.toBeNull()
+    expect(yellowButton).not.toBeNull()
+    expect(yellowButton.className).not.toContain('ring-2')
+    expect(noHighlightButton.getAttribute('aria-pressed')).toBe('true')
+
+    act(() => {
+      yellowButton.click()
+    })
+    expect(
+      extractStyleRuns(useProjectsStore.getState().getActiveProject().pt),
+    ).toEqual([
+      { start: 0, end: 2, underline: true, dot: true, highlight: 'yellow' },
+    ])
+    expect(yellowButton.getAttribute('aria-pressed')).toBe('true')
+    expect(yellowButton.querySelector('svg')).not.toBeNull()
+    expect(useCursorStore.getState().getSelection()?.end.index).toBe(2)
+
+    act(() => {
+      noHighlightButton.click()
+    })
+    expect(
+      extractStyleRuns(useProjectsStore.getState().getActiveProject().pt),
+    ).toEqual([{ start: 0, end: 2, underline: true, dot: true }])
+    expect(noHighlightButton.getAttribute('aria-pressed')).toBe('true')
+
+    act(() => {
+      backButton.click()
+    })
+    expect(buttonLabels()).toContain('Underline')
+    expect(buttonLabels()).toContain('Dot')
+    expect(buttonLabels()).toContain('Highlight')
   })
 
   it('Translate action hides menu, clears prior lookup, blurs textarea, and triggers translation', () => {
