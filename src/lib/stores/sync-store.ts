@@ -6,7 +6,7 @@ import { sync } from '../sync/functions'
 import type { SyncedProject, SyncedSettings } from '../sync/functions'
 import type { ProviderChoice } from '../translate/providers'
 import { newId } from '../utils'
-import { useProjectsStore } from './projects-store'
+import { nextTimestamp, useProjectsStore } from './projects-store'
 import { useTranslateStore } from './translate-store'
 import { useUiStore } from './ui-store'
 
@@ -45,7 +45,7 @@ interface SyncState {
   lastSynced: number | null
   // starts syncing for a signed in user, returns a function that stops
   start: (userId: string) => () => void
-  syncNow: () => Promise<void>
+  syncNow: (full?: boolean) => Promise<void>
 }
 
 // App settings shared between devices (the rest are per device, like whether
@@ -78,6 +78,7 @@ export const useSyncStore = create<SyncState>()(
       let running: Promise<void> | null = null
       let applyingRemote = false
       let again = false
+      let againFull = false
 
       const changedProjects = (): Array<SyncedProject> => {
         const { projects, deleted } = useProjectsStore.getState()
@@ -108,7 +109,7 @@ export const useSyncStore = create<SyncState>()(
         return changed
       }
 
-      const runOnce = async () => {
+      const runOnce = async (full: boolean) => {
         const projects = changedProjects()
         const { settingsUpdatedAt, settingsPushed, cursor } = get()
         const settings =
@@ -117,7 +118,12 @@ export const useSyncStore = create<SyncState>()(
             : undefined
 
         const res = await sync({
-          data: { since: cursor, projects, settings, client: getClientId() },
+          data: {
+            since: full ? 0 : cursor,
+            projects,
+            settings,
+            client: getClientId(),
+          },
         })
         if (!res.ok) throw new Error(res.error)
 
@@ -129,7 +135,7 @@ export const useSyncStore = create<SyncState>()(
           settingsPushed: settings?.updatedAt ?? get().settingsPushed,
         })
         applyRemote(res.projects, res.settings)
-        set({ cursor: res.cursor })
+        set({ cursor: Math.max(get().cursor, res.cursor) })
       }
 
       // takes in what changed on the server, from a sync or as another tab
@@ -178,18 +184,23 @@ export const useSyncStore = create<SyncState>()(
         settingsPushed: 0,
         status: 'idle',
         lastSynced: null,
-        syncNow: async () => {
+        syncNow: async (full = false) => {
           if (!get().userId) return
           if (running) {
             again = true
+            if (full) againFull = true
             return running
           }
           set({ status: 'syncing' })
+          let nextFull = full
           running = (async () => {
             try {
               do {
+                const runFull = nextFull
                 again = false
-                await runOnce()
+                againFull = false
+                await runOnce(runFull)
+                nextFull = againFull
               } while (again)
               set({ status: 'idle', lastSynced: Date.now() })
             } catch (err) {
@@ -240,7 +251,7 @@ export const useSyncStore = create<SyncState>()(
           )
           const settingsChanged = () => {
             if (applyingSettings) return
-            set({ settingsUpdatedAt: Date.now() })
+            set({ settingsUpdatedAt: nextTimestamp(get().settingsUpdatedAt) })
             later()
           }
           const unsubscribeUi = useUiStore.subscribe((state, prev) => {

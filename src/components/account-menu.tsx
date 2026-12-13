@@ -184,7 +184,7 @@ export function AccountMenu(props: AccountMenuProps) {
         <DropdownMenuItem
           onSelect={(e) => {
             e.preventDefault()
-            useSyncStore.getState().syncNow()
+            useSyncStore.getState().syncNow(true)
           }}
         >
           <RefreshCwIcon

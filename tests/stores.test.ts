@@ -226,6 +226,144 @@ describe('applySynced', () => {
     ])
     expect(extractStyleRuns(plain.pt)).toEqual([])
   })
+
+  it('heals stripped styles at equal timestamps without triggering a second update', () => {
+    const local = {
+      ...project('p', '你好世界'),
+      pt: createPieceTable('你好世界', [{ start: 0, end: 2, color: 'blue' }]),
+      lastUpdated: 5000,
+    }
+    reset(local)
+
+    const remote = {
+      id: 'p',
+      updatedAt: 5000,
+      deleted: false,
+      data: {
+        title: 'p',
+        text: '你好世界',
+        styles: [
+          {
+            start: 0,
+            end: 2,
+            underline: true,
+            dot: true,
+            color: 'blue' as const,
+            highlight: 'yellow' as const,
+          },
+        ],
+        doc: {},
+      },
+    }
+
+    const listener = vi.fn()
+    const unsubscribe = useProjectsStore.subscribe(listener)
+    try {
+      projects().applySynced([remote])
+      const healed = projects().getActiveProject()
+      expect(healed.lastUpdated).toBe(5000)
+      expect(extractStyleRuns(healed.pt)).toEqual([
+        {
+          start: 0,
+          end: 2,
+          underline: true,
+          dot: true,
+          color: 'blue',
+          highlight: 'yellow',
+        },
+      ])
+      expect(listener).toHaveBeenCalledTimes(1)
+
+      // Applying the same payload again is a no-op (no sync loop)
+      listener.mockClear()
+      projects().applySynced([remote])
+      expect(listener).not.toHaveBeenCalled()
+    } finally {
+      unsubscribe()
+    }
+  })
+
+  it('still ignores older remote styles when local lastUpdated is strictly newer', () => {
+    const local = {
+      ...project('p', '你好世界'),
+      pt: createPieceTable('你好世界', [{ start: 0, end: 2, color: 'red' }]),
+      lastUpdated: 5001,
+    }
+    reset(local)
+
+    projects().applySynced([
+      {
+        id: 'p',
+        updatedAt: 5000,
+        deleted: false,
+        data: {
+          title: 'p',
+          text: '你好世界',
+          styles: [{ start: 0, end: 2, underline: true, color: 'blue' }],
+          doc: {},
+        },
+      },
+    ])
+
+    expect(extractStyleRuns(projects().getActiveProject().pt)).toEqual([
+      { start: 0, end: 2, color: 'red' },
+    ])
+    expect(projects().getActiveProject().lastUpdated).toBe(5001)
+  })
+})
+
+describe('monotonic timestamps under clock skew and rapid edits', () => {
+  it('strictly advances lastUpdated on project edits even when ahead of Date.now()', () => {
+    const future = Date.now() + 60_000
+    reset({ ...project('a', '你好'), lastUpdated: future })
+
+    projects().setActiveProjectAttribute({ title: 'First' })
+    const first = projects().getActiveProject().lastUpdated
+    expect(first).toBeGreaterThan(future)
+
+    projects().setActiveProjectAttribute({ title: 'Second' })
+    const second = projects().getActiveProject().lastUpdated
+    expect(second).toBeGreaterThan(first)
+  })
+
+  it('strictly advances deleted timestamp past a skewed project lastUpdated', () => {
+    const future = Date.now() + 60_000
+    reset({ ...project('a', '你好'), lastUpdated: future })
+
+    projects().deleteProject('a')
+    expect(projects().deleted.a).toBeGreaterThan(future)
+  })
+
+  it('strictly advances lastUpdated when picking or saving AI readings under clock skew', async () => {
+    const future = Date.now() + 60_000
+    reset({ ...project('a', '他得走了。'), lastUpdated: future })
+
+    pickReading(1, 'děi')
+    const afterPick = projects().getActiveProject().lastUpdated
+    expect(afterPick).toBeGreaterThan(future)
+
+    useLexiconStore.setState({
+      lexicon: parseLexicon(readFileSync('public/hsk/words.txt', 'utf8')),
+    })
+    vi.stubGlobal(
+      'fetch',
+      async () =>
+        new Response(readFileSync('public/dict/readings.txt', 'utf8')),
+    )
+    try {
+      vi.mocked(chooseReadings).mockResolvedValue({
+        ok: true,
+        choices: { 1: 'děi' },
+        provider: 'openai',
+      })
+      await useReadingsStore.getState().check()
+      expect(projects().getActiveProject().lastUpdated).toBeGreaterThan(
+        afterPick,
+      )
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })
 
 describe('style duplication, persistence, and sync payloads', () => {
@@ -322,6 +460,68 @@ describe('style duplication, persistence, and sync payloads', () => {
       { start: 0, end: 2, color: 'purple' },
     ])
     expect('styles' in (sentPlain.data ?? {})).toBe(false)
+  })
+
+  it('sends since: 0 on manual full sync without moving cursor backwards', async () => {
+    reset(project('a', '你好'))
+    useSyncStore.setState({ userId: 'u1', cursor: 9000, pushed: { a: 1 } })
+
+    vi.mocked(sync).mockResolvedValueOnce({
+      ok: true,
+      cursor: 8500,
+      projects: [],
+      settings: null,
+    })
+    await useSyncStore.getState().syncNow(true)
+    expect(vi.mocked(sync).mock.calls[0][0].data.since).toBe(0)
+    expect(useSyncStore.getState().cursor).toBe(9000)
+
+    vi.mocked(sync).mockResolvedValueOnce({
+      ok: true,
+      cursor: 9500,
+      projects: [],
+      settings: null,
+    })
+    await useSyncStore.getState().syncNow()
+    expect(vi.mocked(sync).mock.calls[1][0].data.since).toBe(9000)
+    expect(useSyncStore.getState().cursor).toBe(9500)
+  })
+
+  it('preserves full reconciliation when syncNow(true) queues behind an in-flight sync', async () => {
+    reset(project('a', '你好'))
+    useSyncStore.setState({ userId: 'u1', cursor: 4000, pushed: { a: 1 } })
+
+    let resolveFirst!: (value: {
+      ok: true
+      cursor: number
+      projects: []
+      settings: null
+    }) => void
+    const firstPromise = new Promise<{
+      ok: true
+      cursor: number
+      projects: []
+      settings: null
+    }>((resolve) => {
+      resolveFirst = resolve
+    })
+
+    vi.mocked(sync).mockReturnValueOnce(firstPromise).mockResolvedValueOnce({
+      ok: true,
+      cursor: 4200,
+      projects: [],
+      settings: null,
+    })
+
+    const running = useSyncStore.getState().syncNow()
+    const queuedFull = useSyncStore.getState().syncNow(true)
+    resolveFirst({ ok: true, cursor: 4100, projects: [], settings: null })
+    await Promise.all([running, queuedFull])
+
+    expect(vi.mocked(sync)).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(sync).mock.calls[0][0].data.since).toBe(4000)
+    expect(vi.mocked(sync).mock.calls[1][0].data.since).toBe(0)
+    expect(useSyncStore.getState().cursor).toBe(4200)
   })
 })
 

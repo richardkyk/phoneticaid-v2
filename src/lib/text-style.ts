@@ -136,6 +136,45 @@ export function sameStyle(a?: TextStyle | null, b?: TextStyle | null): boolean {
   )
 }
 
+function normalizeStyleRuns(runs?: ReadonlyArray<StyleRun>): StyleRun[] {
+  if (!runs || runs.length === 0) return []
+  const normalized: StyleRun[] = []
+  for (const run of runs) {
+    if (!Number.isFinite(run.start) || !Number.isFinite(run.end)) continue
+    const start = Math.trunc(run.start)
+    const end = Math.trunc(run.end)
+    if (start >= end) continue
+    const style = normalizeStyle(run)
+    if (!style) continue
+    const prev = normalized.at(-1)
+    if (prev && prev.end === start && sameStyle(prev, style)) {
+      prev.end = end
+    } else {
+      normalized.push({ start, end, ...style })
+    }
+  }
+  return normalized
+}
+
+export function sameStyleRuns(
+  a?: ReadonlyArray<StyleRun>,
+  b?: ReadonlyArray<StyleRun>,
+): boolean {
+  const na = normalizeStyleRuns(a)
+  const nb = normalizeStyleRuns(b)
+  if (na.length !== nb.length) return false
+  for (let i = 0; i < na.length; i++) {
+    if (
+      na[i].start !== nb[i].start ||
+      na[i].end !== nb[i].end ||
+      !sameStyle(na[i], nb[i])
+    ) {
+      return false
+    }
+  }
+  return true
+}
+
 export function mergeStyle(
   base: TextStyle | null | undefined,
   patch: TextStylePatch,

@@ -11,7 +11,7 @@ import type { ReadingTable } from '../readings'
 import { analyseText } from '../words'
 import type { ChosenReadings } from '../words'
 import { chooseReadings } from '../translate/functions'
-import { useProjectsStore } from './projects-store'
+import { nextTimestamp, useProjectsStore } from './projects-store'
 import { useTranslateStore } from './translate-store'
 
 // Checking the readings of the active project's characters with AI (see
@@ -49,7 +49,11 @@ function saveReadings(projectId: string, found: ChosenReadings) {
     const readings = Object.fromEntries(
       Object.entries({ ...prev, ...found }).filter(([p]) => paragraphs.has(p)),
     )
-    return { ...project, readings, lastUpdated: Date.now() }
+    return {
+      ...project,
+      readings,
+      lastUpdated: nextTimestamp(project.lastUpdated),
+    }
   })
   if (changed) useProjectsStore.setState({ projects: next })
 }
@@ -163,7 +167,11 @@ export function pickReading(index: number, syllable: string | null) {
           ([p, readings]) => paragraphs.has(p) && Object.keys(readings).length,
         ),
       )
-      return { ...project, pickedReadings, lastUpdated: Date.now() }
+      return {
+        ...project,
+        pickedReadings,
+        lastUpdated: nextTimestamp(project.lastUpdated),
+      }
     }),
   })
 }

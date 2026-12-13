@@ -6,6 +6,7 @@ import {
   getText,
   PieceTable,
 } from '../piece-table'
+import { sameStyleRuns } from '../text-style'
 import { useCursorStore } from './cursor-store'
 import { useHistoryStore } from './history-store'
 import { useTranslateStore } from './translate-store'
@@ -21,6 +22,8 @@ import {
 } from './document-store'
 
 const blankPieceTable = (text = ''): PieceTable => createPieceTable(text)
+
+export const nextTimestamp = (prev: number) => Math.max(Date.now(), prev + 1)
 
 export interface Project {
   id: string
@@ -108,7 +111,9 @@ export const useProjectsStore = create<MultiProjectState>()(
         if (!projects.some((p) => p.id === activeId)) return
         set({
           projects: projects.map((p) =>
-            p.id === activeId ? { ...p, ...attr, lastUpdated: Date.now() } : p,
+            p.id === activeId
+              ? { ...p, ...attr, lastUpdated: nextTimestamp(p.lastUpdated) }
+              : p,
           ),
         })
       },
@@ -151,8 +156,10 @@ export const useProjectsStore = create<MultiProjectState>()(
         return copy
       },
       deleteProject: (id) => {
+        const target = get().projects.find((p) => p.id === id)
         const projects = get().projects.filter((p) => p.id !== id)
-        set({ projects, deleted: { ...get().deleted, [id]: Date.now() } })
+        const deletedAt = nextTimestamp(target?.lastUpdated ?? 0)
+        set({ projects, deleted: { ...get().deleted, [id]: deletedAt } })
         useHistoryStore.getState().forgetProject(id)
         useTranslateStore.getState().forgetProject(id)
         if (id !== get().activeId) return
@@ -187,12 +194,23 @@ export const useProjectsStore = create<MultiProjectState>()(
           }
           if (!remote.data) continue
           if ((deleted[remote.id] ?? -Infinity) >= remote.updatedAt) continue
-          if (local && local.lastUpdated >= remote.updatedAt) continue
+          if (local && local.lastUpdated > remote.updatedAt) continue
+
+          let nextPt: PieceTable | undefined
+          if (local && local.lastUpdated === remote.updatedAt) {
+            if (getText(local.pt) === remote.data.text) {
+              const localRuns = extractStyleRuns(local.pt)
+              if (sameStyleRuns(localRuns, remote.data.styles)) continue
+              nextPt = createPieceTable(remote.data.text, remote.data.styles)
+              if (sameStyleRuns(localRuns, extractStyleRuns(nextPt))) continue
+            }
+          }
 
           const project: Project = {
             id: remote.id,
             title: remote.data.title,
-            pt: createPieceTable(remote.data.text, remote.data.styles),
+            pt:
+              nextPt ?? createPieceTable(remote.data.text, remote.data.styles),
             doc: {
               ...defaultDocumentState(),
               ...(remote.data.doc as Partial<DocumentState>),
