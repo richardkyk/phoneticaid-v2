@@ -6,6 +6,7 @@ import {
   createRootRoute,
 } from '@tanstack/react-router'
 import { SyncRunner } from '@/components/account-menu'
+import { Toaster } from '@/components/ui/sonner'
 import { useUiStore } from '@/lib/stores/ui-store'
 import type { ReadingTheme } from '@/lib/stores/ui-store'
 
@@ -102,6 +103,7 @@ function RootComponent() {
     <>
       <Outlet />
       <SyncRunner />
+      <Toaster position="top-right" />
     </>
   )
 }

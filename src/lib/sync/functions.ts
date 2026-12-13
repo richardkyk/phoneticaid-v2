@@ -1,6 +1,7 @@
 import { createServerFn } from '@tanstack/react-start'
 import z from 'zod'
 import { HIGHLIGHT_COLORS, TEXT_COLORS } from '../text-style'
+import { projectSourceSchema } from '../transcribe/types'
 
 const StyleRunSchema = z.object({
   start: z.number().int().min(0),
@@ -20,6 +21,7 @@ const ProjectDataSchema = z.object({
   doc: z.record(z.string(), z.any()),
   readings: z.record(z.string(), z.any()).optional(),
   pickedReadings: z.record(z.string(), z.any()).optional(),
+  source: projectSourceSchema.optional(),
 })
 
 const SyncedProjectSchema = z.object({

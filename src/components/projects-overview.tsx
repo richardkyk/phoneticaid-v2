@@ -1,11 +1,19 @@
+import { useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { CopyIcon, MoreHorizontal, PlusIcon, Trash2 } from 'lucide-react'
+import {
+  CopyIcon,
+  FileAudioIcon,
+  MoreHorizontal,
+  PlusIcon,
+  Trash2,
+} from 'lucide-react'
 import { useProjectsStore } from '@/lib/stores/projects-store'
 import type { Project } from '@/lib/stores/projects-store'
 import { getText } from '@/lib/piece-table'
 import { pageSize } from '@/lib/geometry'
 import { Button } from './ui/button'
 import { AccountMenu } from './account-menu'
+import { ImportTranscriptDialog } from './import-transcript-dialog'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -40,6 +48,7 @@ const THUMBNAIL_HEIGHT = 128
 export function ProjectsOverview() {
   const projects = useProjectsStore((state) => state.projects)
   const navigate = useNavigate()
+  const [importOpen, setImportOpen] = useState(false)
 
   const newProject = () => {
     const project = useProjectsStore.getState().addProject()
@@ -60,6 +69,14 @@ export function ProjectsOverview() {
         <img src="/favicon.ico" alt="" width={24} height={24} />
         <span className="font-medium">PhoneticAid</span>
         <div className="ml-auto flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setImportOpen(true)}
+          >
+            <FileAudioIcon />
+            Import
+          </Button>
           <Button size="sm" onClick={newProject}>
             <PlusIcon />
             New project
@@ -72,10 +89,20 @@ export function ProjectsOverview() {
         {sorted.length === 0 ? (
           <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed bg-card p-12 text-sm text-muted-foreground shadow-2xs">
             No projects yet
-            <Button size="sm" onClick={newProject}>
-              <PlusIcon />
-              New project
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setImportOpen(true)}
+              >
+                <FileAudioIcon />
+                Import
+              </Button>
+              <Button size="sm" onClick={newProject}>
+                <PlusIcon />
+                New project
+              </Button>
+            </div>
           </div>
         ) : (
           <div className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-4">
@@ -85,6 +112,7 @@ export function ProjectsOverview() {
           </div>
         )}
       </main>
+      <ImportTranscriptDialog open={importOpen} onOpenChange={setImportOpen} />
     </div>
   )
 }

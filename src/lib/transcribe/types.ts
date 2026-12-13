@@ -1,0 +1,145 @@
+import { z } from 'zod'
+
+export const TRANSCRIBE_LANGUAGES = ['zh', 'ja', 'ko'] as const
+export type TranscribeLanguage = (typeof TRANSCRIBE_LANGUAGES)[number]
+
+export const ENABLED_TRANSCRIBE_LANGUAGES = ['zh'] as const
+export type EnabledTranscribeLanguage =
+  (typeof ENABLED_TRANSCRIBE_LANGUAGES)[number]
+
+export const TRANSCRIBE_MODES = ['auto', 'captions', 'audio'] as const
+export type TranscribeMode = (typeof TRANSCRIBE_MODES)[number]
+
+export const TRANSCRIBE_METHODS = ['captions', 'asr', 'gemini'] as const
+export type TranscribeMethod = (typeof TRANSCRIBE_METHODS)[number]
+
+export const TRANSCRIBE_STAGES = [
+  'fetching',
+  'downloading',
+  'transcribing',
+  'formatting',
+] as const
+export type TranscribeStage = (typeof TRANSCRIBE_STAGES)[number]
+
+export const MAX_AUDIO_BYTES = 24 * 1024 * 1024
+
+export interface LanguageTranscribeConfig {
+  code: TranscribeLanguage
+  label: string
+  enabled: boolean
+  captionPrefixes: ReadonlyArray<string>
+  asrLanguage: TranscribeLanguage
+  whisperPrompt: string
+  joinWithSpace: boolean
+}
+
+export const LANGUAGE_REGISTRY: Record<
+  TranscribeLanguage,
+  LanguageTranscribeConfig
+> = {
+  zh: {
+    code: 'zh',
+    label: 'Chinese (中文)',
+    enabled: true,
+    captionPrefixes: [
+      'zh-hans',
+      'zh-cn',
+      'zh',
+      'zh-hant',
+      'zh-tw',
+      'zh-hk',
+      'zh-sg',
+    ],
+    asrLanguage: 'zh',
+    whisperPrompt:
+      '以下是普通话或中文语音内容，请准确使用中文标点符号（，。？！）。',
+    joinWithSpace: false,
+  },
+  ja: {
+    code: 'ja',
+    label: 'Japanese (日本語)',
+    enabled: false,
+    captionPrefixes: ['ja', 'ja-jp'],
+    asrLanguage: 'ja',
+    whisperPrompt:
+      '以下は日本語の音声内容です。句読点（、。）を正確に付けてください。',
+    joinWithSpace: false,
+  },
+  ko: {
+    code: 'ko',
+    label: 'Korean (한국어)',
+    enabled: false,
+    captionPrefixes: ['ko', 'ko-kr'],
+    asrLanguage: 'ko',
+    whisperPrompt:
+      '다음은 한국어 음성 내용입니다. 문장 부호를 정확하게 사용해 주세요.',
+    joinWithSpace: true,
+  },
+}
+
+export interface RawSegment {
+  startMs: number
+  endMs: number
+  text: string
+}
+
+export interface TranscriptSegment {
+  startMs: number
+  endMs: number
+  charStart: number
+  charEnd: number
+}
+
+export interface ProjectSource {
+  kind: 'youtube' | 'audio'
+  url?: string
+  videoId?: string
+  title?: string
+  language: TranscribeLanguage
+  method: TranscribeMethod
+  provider?: string
+  segments?: Array<TranscriptSegment>
+}
+
+export interface TranscriptResult {
+  title: string
+  text: string
+  language: TranscribeLanguage
+  method: TranscribeMethod
+  provider: string
+  source: ProjectSource
+}
+
+export type TranscribeEvent =
+  | { type: 'stage'; stage: TranscribeStage; detail?: string }
+  | { type: 'result'; result: TranscriptResult }
+  | { type: 'error'; message: string }
+
+export const enabledLanguageSchema = z.enum(ENABLED_TRANSCRIBE_LANGUAGES)
+
+export const transcriptSegmentSchema = z.object({
+  startMs: z.number().int().min(0),
+  endMs: z.number().int().min(0),
+  charStart: z.number().int().min(0),
+  charEnd: z.number().int().min(0),
+})
+
+export const projectSourceSchema = z.object({
+  kind: z.enum(['youtube', 'audio']),
+  url: z.string().max(2048).optional(),
+  videoId: z.string().max(32).optional(),
+  title: z.string().max(500).optional(),
+  language: z.enum(TRANSCRIBE_LANGUAGES),
+  method: z.enum(TRANSCRIBE_METHODS),
+  provider: z.string().max(100).optional(),
+  segments: z.array(transcriptSegmentSchema).optional(),
+})
+
+export const youtubeRequestSchema = z.object({
+  url: z.string().trim().min(1, 'Enter a YouTube URL').max(2048),
+  language: enabledLanguageSchema.default('zh'),
+  mode: z.enum(TRANSCRIBE_MODES).default('auto'),
+  cleanPunctuation: z.boolean().default(true),
+})
+
+export type YouTubeTranscribeRequest = z.infer<typeof youtubeRequestSchema>

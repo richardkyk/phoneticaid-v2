@@ -98,6 +98,7 @@ export const useSyncStore = create<SyncState>()(
                 doc: { ...p.doc },
                 readings: p.readings,
                 pickedReadings: p.pickedReadings,
+                ...(p.source ? { source: p.source } : {}),
               },
             }
           })

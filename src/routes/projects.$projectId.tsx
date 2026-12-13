@@ -1,7 +1,6 @@
 import { AppHeader } from '@/components/app-header'
 import { Document } from '@/components/document'
 import { SettingsPanel } from '@/components/settings-panel'
-import { Toaster } from '@/components/ui/sonner'
 import { Drawer, DrawerContent, DrawerTitle } from '@/components/ui/drawer'
 import { useProjectsStore } from '@/lib/stores/projects-store'
 import { useUiStore } from '@/lib/stores/ui-store'
@@ -145,7 +144,6 @@ function Workspace() {
           </Drawer>
         )}
       </div>
-      <Toaster position="top-right" />
     </div>
   )
 }

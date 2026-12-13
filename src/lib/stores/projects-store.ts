@@ -14,6 +14,7 @@ import { getAnalysis } from '../words'
 import type { ChosenReadings } from '../words'
 import { useLexiconStore } from '../hsk'
 import type { SyncedProject } from '../sync/functions'
+import type { ProjectSource } from '../transcribe/types'
 import { newId } from '../utils'
 import {
   defaultDocumentState,
@@ -25,6 +26,12 @@ const blankPieceTable = (text = ''): PieceTable => createPieceTable(text)
 
 export const nextTimestamp = (prev: number) => Math.max(Date.now(), prev + 1)
 
+export interface NewProjectInput {
+  title?: string
+  text?: string
+  source?: ProjectSource
+}
+
 export interface Project {
   id: string
   title: string
@@ -34,6 +41,8 @@ export interface Project {
   readings?: ChosenReadings
   // readings picked on the dictionary card, which win over the others
   pickedReadings?: ChosenReadings
+  // origin metadata for imported transcripts (YouTube / audio)
+  source?: ProjectSource
   lastUpdated: number
 }
 
@@ -49,7 +58,7 @@ interface MultiProjectState {
   setActiveProjectAttribute: <K extends keyof Project>(
     attrs: Pick<Project, K>,
   ) => void
-  addProject: () => Project
+  addProject: (initial?: NewProjectInput) => Project
   // copies a project's text and settings into a new project
   duplicateProject: (id: string) => Project | undefined
   deleteProject: (id: string) => void
@@ -117,13 +126,15 @@ export const useProjectsStore = create<MultiProjectState>()(
           ),
         })
       },
-      addProject: () => {
+      addProject: (initial) => {
         const nextProjectCount = get().projectCount + 1
-        const newProject = {
+        const title = initial?.title?.trim() || `Untitled #${nextProjectCount}`
+        const newProject: Project = {
           id: newId(),
-          title: `Untitled #${nextProjectCount}`,
-          pt: blankPieceTable(),
+          title,
+          pt: blankPieceTable(initial?.text ?? ''),
           doc: defaultDocumentState(),
+          ...(initial?.source ? { source: initial.source } : {}),
           lastUpdated: Date.now(),
         }
         set({
@@ -137,7 +148,7 @@ export const useProjectsStore = create<MultiProjectState>()(
         const project = get().projects.find((p) => p.id === id)
         if (!project) return
         const nextProjectCount = get().projectCount + 1
-        const copy = {
+        const copy: Project = {
           id: newId(),
           title: `${project.title} (copy)`,
           pt: createPieceTable(
@@ -147,6 +158,9 @@ export const useProjectsStore = create<MultiProjectState>()(
           doc: structuredClone(project.doc),
           readings: structuredClone(project.readings),
           pickedReadings: structuredClone(project.pickedReadings),
+          ...(project.source
+            ? { source: structuredClone(project.source) }
+            : {}),
           lastUpdated: Date.now(),
         }
         set({
@@ -218,6 +232,7 @@ export const useProjectsStore = create<MultiProjectState>()(
             readings: remote.data.readings as ChosenReadings | undefined,
             pickedReadings: remote.data.pickedReadings as
               ChosenReadings | undefined,
+            ...(remote.data.source ? { source: remote.data.source } : {}),
             lastUpdated: remote.updatedAt,
           }
           delete deleted[remote.id]

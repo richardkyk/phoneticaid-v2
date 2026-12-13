@@ -1,0 +1,695 @@
+// @vitest-environment jsdom
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { getText } from '@/lib/piece-table'
+import { defaultDocumentState } from '@/lib/stores/document-store'
+import { useHistoryStore } from '@/lib/stores/history-store'
+import { useProjectsStore } from '@/lib/stores/projects-store'
+import { streamTranscription } from '@/lib/transcribe/client'
+import {
+  PUNCTUATION_SYSTEM_PROMPT,
+  acceptCleanedTranscript,
+  assembleTranscript,
+  needsPunctuationCleanup,
+} from '@/lib/transcribe/format'
+import {
+  LANGUAGE_REGISTRY,
+  MAX_AUDIO_BYTES,
+  projectSourceSchema,
+  youtubeRequestSchema,
+} from '@/lib/transcribe/types'
+import type { ProjectSource } from '@/lib/transcribe/types'
+import {
+  canonicalYouTubeUrl,
+  isAllowedYouTubeAudioUrl,
+  isAllowedYouTubeCaptionUrl,
+  parseJson3Captions,
+  parseTimedTextXml,
+  parseYouTubeVideoId,
+  selectAudioFormat,
+  selectCaptionTrack,
+} from '@/lib/transcribe/youtube'
+
+vi.mock('@/lib/sync/functions', () => ({ sync: vi.fn() }))
+
+describe('parseYouTubeVideoId', () => {
+  it('extracts 11-char IDs from supported YouTube URL formats', () => {
+    expect(
+      parseYouTubeVideoId('https://www.youtube.com/watch?v=dQw4w9WgXcQ'),
+    ).toBe('dQw4w9WgXcQ')
+    expect(
+      parseYouTubeVideoId('https://youtu.be/dQw4w9WgXcQ?si=abc123&t=42'),
+    ).toBe('dQw4w9WgXcQ')
+    expect(
+      parseYouTubeVideoId('https://www.youtube.com/shorts/AbC_123-xyz'),
+    ).toBe('AbC_123-xyz')
+    expect(
+      parseYouTubeVideoId('https://www.youtube.com/embed/AbC_123-xyz?rel=0'),
+    ).toBe('AbC_123-xyz')
+    expect(
+      parseYouTubeVideoId('https://www.youtube.com/live/AbC_123-xyz'),
+    ).toBe('AbC_123-xyz')
+    expect(
+      parseYouTubeVideoId('https://m.youtube.com/watch?v=dQw4w9WgXcQ'),
+    ).toBe('dQw4w9WgXcQ')
+    expect(
+      parseYouTubeVideoId('https://music.youtube.com/watch?v=dQw4w9WgXcQ'),
+    ).toBe('dQw4w9WgXcQ')
+    expect(parseYouTubeVideoId('http://youtube.com/watch?v=dQw4w9WgXcQ')).toBe(
+      'dQw4w9WgXcQ',
+    )
+    expect(parseYouTubeVideoId('youtu.be/dQw4w9WgXcQ')).toBe('dQw4w9WgXcQ')
+    expect(parseYouTubeVideoId('www.youtube.com/watch?v=dQw4w9WgXcQ')).toBe(
+      'dQw4w9WgXcQ',
+    )
+  })
+
+  it('rejects invalid hosts, protocols, paths, and video IDs', () => {
+    expect(parseYouTubeVideoId('')).toBeNull()
+    expect(parseYouTubeVideoId('not a url')).toBeNull()
+    expect(
+      parseYouTubeVideoId(
+        'javascript:alert(1)//youtube.com/watch?v=dQw4w9WgXcQ',
+      ),
+    ).toBeNull()
+    expect(
+      parseYouTubeVideoId('https://evil-youtube.com/watch?v=dQw4w9WgXcQ'),
+    ).toBeNull()
+    expect(
+      parseYouTubeVideoId('https://youtube.com.evil.test/watch?v=dQw4w9WgXcQ'),
+    ).toBeNull()
+    expect(
+      parseYouTubeVideoId('https://www.youtube.com/watch?v=short'),
+    ).toBeNull()
+    expect(
+      parseYouTubeVideoId('https://www.youtube.com/watch?v=toolong123456'),
+    ).toBeNull()
+    expect(
+      parseYouTubeVideoId('https://www.youtube.com/watch?v=bad!char123'),
+    ).toBeNull()
+    expect(
+      parseYouTubeVideoId('https://www.youtube.com/@channelname'),
+    ).toBeNull()
+    expect(parseYouTubeVideoId('https://youtu.be/dQw4w9WgXcQ/extra')).toBeNull()
+  })
+
+  it('builds canonical watch URLs', () => {
+    expect(canonicalYouTubeUrl('dQw4w9WgXcQ')).toBe(
+      'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+    )
+  })
+})
+
+describe('YouTube SSRF URL allowlists', () => {
+  it('allows only https YouTube timedtext caption URLs', () => {
+    expect(
+      isAllowedYouTubeCaptionUrl(
+        'https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&lang=zh-Hans',
+      ),
+    ).toBe(true)
+    expect(
+      isAllowedYouTubeCaptionUrl('https://youtube.com/api/timedtext?v=abc'),
+    ).toBe(true)
+
+    expect(
+      isAllowedYouTubeCaptionUrl('http://www.youtube.com/api/timedtext?v=abc'),
+    ).toBe(false)
+    expect(
+      isAllowedYouTubeCaptionUrl('https://www.youtube.com/watch?v=abc'),
+    ).toBe(false)
+    expect(
+      isAllowedYouTubeCaptionUrl(
+        'https://www.youtube.com.evil.com/api/timedtext?v=abc',
+      ),
+    ).toBe(false)
+    expect(
+      isAllowedYouTubeCaptionUrl('https://127.0.0.1/api/timedtext?v=abc'),
+    ).toBe(false)
+    expect(
+      isAllowedYouTubeCaptionUrl(
+        'https://user:pass@www.youtube.com/api/timedtext?v=abc',
+      ),
+    ).toBe(false)
+    expect(
+      isAllowedYouTubeCaptionUrl(
+        'https://www.youtube.com:8443/api/timedtext?v=abc',
+      ),
+    ).toBe(false)
+  })
+
+  it('allows only https *.googlevideo.com audio URLs', () => {
+    expect(
+      isAllowedYouTubeAudioUrl(
+        'https://rr1---sn-ab5l6nzy.googlevideo.com/videoplayback?itag=140',
+      ),
+    ).toBe(true)
+
+    expect(
+      isAllowedYouTubeAudioUrl(
+        'http://rr1---sn-ab5l6nzy.googlevideo.com/videoplayback?itag=140',
+      ),
+    ).toBe(false)
+    expect(
+      isAllowedYouTubeAudioUrl('https://googlevideo.com/videoplayback'),
+    ).toBe(false)
+    expect(
+      isAllowedYouTubeAudioUrl('https://notgooglevideo.com/videoplayback'),
+    ).toBe(false)
+    expect(
+      isAllowedYouTubeAudioUrl(
+        'https://rr1.googlevideo.com.attacker.test/videoplayback',
+      ),
+    ).toBe(false)
+    expect(
+      isAllowedYouTubeAudioUrl('https://169.254.169.254/latest/meta-data/'),
+    ).toBe(false)
+    expect(
+      isAllowedYouTubeAudioUrl(
+        'https://rr1.googlevideo.com:8080/videoplayback',
+      ),
+    ).toBe(false)
+  })
+})
+
+describe('selectCaptionTrack', () => {
+  const mkTrack = (languageCode: string, kind?: string) => ({
+    languageCode,
+    kind,
+    baseUrl: `https://www.youtube.com/api/timedtext?lang=${languageCode}`,
+  })
+
+  it('prefers manual captions over auto-generated ASR tracks', () => {
+    const tracks = [
+      mkTrack('zh-Hans', 'asr'),
+      mkTrack('zh-Hant'),
+      mkTrack('en'),
+    ]
+    const selected = selectCaptionTrack(tracks, 'zh')
+    expect(selected?.languageCode).toBe('zh-Hant')
+    expect(selected?.kind).toBeUndefined()
+  })
+
+  it('orders Chinese variants by LANGUAGE_REGISTRY priority', () => {
+    const tracks = [
+      mkTrack('zh-TW'),
+      mkTrack('zh-Hant'),
+      mkTrack('zh'),
+      mkTrack('zh-CN'),
+      mkTrack('zh-Hans'),
+    ]
+    expect(selectCaptionTrack(tracks, 'zh')?.languageCode).toBe('zh-Hans')
+    expect(selectCaptionTrack(tracks.slice(0, 4), 'zh')?.languageCode).toBe(
+      'zh-CN',
+    )
+    expect(selectCaptionTrack(tracks.slice(0, 3), 'zh')?.languageCode).toBe(
+      'zh',
+    )
+    expect(selectCaptionTrack(tracks.slice(0, 2), 'zh')?.languageCode).toBe(
+      'zh-Hant',
+    )
+  })
+
+  it('matches subtags accurately without zh shadowing zh-Hant', () => {
+    const tracks = [mkTrack('zh-Hant-TW'), mkTrack('zh')]
+    expect(selectCaptionTrack(tracks, 'zh')?.languageCode).toBe('zh')
+
+    const hansSubtag = [mkTrack('zh-Hant'), mkTrack('zh-Hans-CN')]
+    expect(selectCaptionTrack(hansSubtag, 'zh')?.languageCode).toBe(
+      'zh-Hans-CN',
+    )
+  })
+
+  it('returns null when no track matches the requested language', () => {
+    const tracks = [mkTrack('en'), mkTrack('ja'), mkTrack('ko', 'asr')]
+    expect(selectCaptionTrack(tracks, 'zh')).toBeNull()
+    expect(selectCaptionTrack(tracks, 'ja')?.languageCode).toBe('ja')
+    expect(selectCaptionTrack(tracks, 'ko')?.languageCode).toBe('ko')
+  })
+})
+
+describe('parseJson3Captions and parseTimedTextXml', () => {
+  it('parses json3 captions and drops empty or pure sound-cue events', () => {
+    const raw = JSON.stringify({
+      events: [
+        { tStartMs: 0, dDurationMs: 1200, segs: [{ utf8: '[音乐]' }] },
+        { tStartMs: 1200, dDurationMs: 800, segs: [{ utf8: '  \n  ' }] },
+        {
+          tStartMs: 2000,
+          dDurationMs: 2500,
+          segs: [{ utf8: '大家好' }, { utf8: '\n欢迎来到北京' }],
+        },
+        { tStartMs: 5000, dDurationMs: 1000, segs: [{ utf8: '[Music]' }] },
+        { tStartMs: 6000, dDurationMs: 1800, segs: [{ utf8: '今天天气很好' }] },
+      ],
+    })
+
+    expect(parseJson3Captions(raw)).toEqual([
+      { startMs: 2000, endMs: 4500, text: '大家好 欢迎来到北京' },
+      { startMs: 6000, endMs: 7800, text: '今天天气很好' },
+    ])
+  })
+
+  it('parses format 3 timedtext XML with nested <s> tags and entities', () => {
+    const xml = `
+      <timedtext format="3">
+        <body>
+          <p t="500" d="1000">[掌声]</p>
+          <p t="1500" d="2400"><s>你好</s><s> &amp; </s><s>&quot;世界&quot;</s></p>
+          <p t="4000" d="1600">It&#39;s &lt;good&gt; &#x4E2D;&#25991;</p>
+        </body>
+      </timedtext>
+    `
+    expect(parseTimedTextXml(xml)).toEqual([
+      { startMs: 1500, endMs: 3900, text: '你好 & "世界"' },
+      { startMs: 4000, endMs: 5600, text: "It's <good> 中文" },
+    ])
+  })
+
+  it('parses legacy <text start="..." dur="..."> timedtext XML', () => {
+    const xml = `
+      <transcript>
+        <text start="1.25" dur="2.5">第一句&amp;测试</text>
+        <text start="4.0" dur="1.5">（音乐）</text>
+        <text start="6.5" dur="1.2">第二句</text>
+      </transcript>
+    `
+    expect(parseTimedTextXml(xml)).toEqual([
+      { startMs: 1250, endMs: 3750, text: '第一句&测试' },
+      { startMs: 6500, endMs: 7700, text: '第二句' },
+    ])
+  })
+})
+
+describe('selectAudioFormat', () => {
+  const audioUrl = (itag: number) =>
+    `https://rr1---sn-test.googlevideo.com/videoplayback?itag=${itag}`
+
+  it('prefers audio/mp4 over audio/webm and selects compact bitrate >= 40kbps', () => {
+    const selected = selectAudioFormat(
+      [
+        {
+          itag: 251,
+          url: audioUrl(251),
+          mimeType: 'audio/webm; codecs="opus"',
+          bitrate: 130_000,
+          contentLength: '3000000',
+        },
+        {
+          itag: 140,
+          url: audioUrl(140),
+          mimeType: 'audio/mp4; codecs="mp4a.40.2"',
+          bitrate: 128_000,
+          contentLength: '4000000',
+        },
+        {
+          itag: 139,
+          url: audioUrl(139),
+          mimeType: 'audio/mp4; codecs="mp4a.40.5"',
+          bitrate: 48_000,
+          contentLength: '1500000',
+        },
+      ],
+      MAX_AUDIO_BYTES,
+    )
+    expect(selected?.itag).toBe(139)
+  })
+
+  it('excludes oversized formats, signatureCipher formats, video formats, and disallowed hosts', () => {
+    const selected = selectAudioFormat(
+      [
+        {
+          itag: 139,
+          url: audioUrl(139),
+          signatureCipher: 's=encrypted',
+          mimeType: 'audio/mp4',
+          bitrate: 48_000,
+        },
+        {
+          itag: 140,
+          url: audioUrl(140),
+          mimeType: 'audio/mp4',
+          bitrate: 128_000,
+          contentLength: String(MAX_AUDIO_BYTES + 1),
+        },
+        {
+          itag: 18,
+          url: audioUrl(18),
+          mimeType: 'video/mp4',
+          bitrate: 500_000,
+        },
+        {
+          itag: 999,
+          url: 'https://evil.example.com/audio.mp4',
+          mimeType: 'audio/mp4',
+          bitrate: 64_000,
+        },
+        {
+          itag: 250,
+          url: audioUrl(250),
+          mimeType: 'audio/webm; codecs="opus"',
+          bitrate: 70_000,
+          contentLength: '2000000',
+        },
+      ],
+      MAX_AUDIO_BYTES,
+    )
+    expect(selected?.itag).toBe(250)
+  })
+
+  it('returns null when no format fits constraints', () => {
+    expect(
+      selectAudioFormat(
+        [
+          {
+            itag: 140,
+            url: audioUrl(140),
+            mimeType: 'audio/mp4',
+            contentLength: String(MAX_AUDIO_BYTES + 100),
+          },
+        ],
+        MAX_AUDIO_BYTES,
+      ),
+    ).toBeNull()
+  })
+})
+
+describe('assembleTranscript', () => {
+  it('joins Chinese segments without stray spaces and keeps exact char offsets', () => {
+    const raw = [
+      { startMs: 0, endMs: 1000, text: '你 好\u200b世界' },
+      { startMs: 1200, endMs: 2200, text: '欢迎来到 AI' },
+      { startMs: 2400, endMs: 3200, text: 'world 时代' },
+    ]
+    const assembled = assembleTranscript(raw, 'zh')
+
+    expect(assembled.text).toBe('你好世界欢迎来到 AI world 时代')
+    expect(assembled.segments).toHaveLength(3)
+    for (const seg of assembled.segments) {
+      expect(seg.charEnd).toBeGreaterThan(seg.charStart)
+    }
+    expect(
+      assembled.text.slice(
+        assembled.segments[0].charStart,
+        assembled.segments[0].charEnd,
+      ),
+    ).toBe('你好世界')
+    expect(
+      assembled.text.slice(
+        assembled.segments[1].charStart,
+        assembled.segments[1].charEnd,
+      ),
+    ).toBe('欢迎来到 AI')
+    expect(
+      assembled.text.slice(
+        assembled.segments[2].charStart,
+        assembled.segments[2].charEnd,
+      ),
+    ).toBe('world 时代')
+  })
+
+  it('starts a new paragraph on silence gaps >= 1500ms', () => {
+    const assembled = assembleTranscript(
+      [
+        { startMs: 0, endMs: 1000, text: '第一段内容。' },
+        { startMs: 2500, endMs: 3500, text: '第二段开始。' },
+      ],
+      'zh',
+    )
+    expect(assembled.text).toBe('第一段内容。\n第二段开始。')
+    expect(
+      assembled.text.slice(
+        assembled.segments[1].charStart,
+        assembled.segments[1].charEnd,
+      ),
+    ).toBe('第二段开始。')
+  })
+
+  it('starts a new paragraph after >= 120 chars ending with sentence punctuation', () => {
+    const longSentence =
+      '今天我们学习中文阅读理解的方法并且练习发音和词汇'.repeat(6) + '。'
+    expect(longSentence.length).toBeGreaterThanOrEqual(120)
+
+    const assembled = assembleTranscript(
+      [
+        { startMs: 0, endMs: 5000, text: longSentence },
+        { startMs: 5100, endMs: 6000, text: '下一段继续。' },
+      ],
+      'zh',
+    )
+    expect(assembled.text).toBe(`${longSentence}\n下一段继续。`)
+    expect(
+      assembled.text.slice(
+        assembled.segments[0].charStart,
+        assembled.segments[0].charEnd,
+      ),
+    ).toBe(longSentence)
+    expect(
+      assembled.text.slice(
+        assembled.segments[1].charStart,
+        assembled.segments[1].charEnd,
+      ),
+    ).toBe('下一段继续。')
+  })
+
+  it('joins Korean segments with spaces per LANGUAGE_REGISTRY', () => {
+    expect(LANGUAGE_REGISTRY.ko.joinWithSpace).toBe(true)
+    const assembled = assembleTranscript(
+      [
+        { startMs: 0, endMs: 1000, text: '안녕하세요' },
+        { startMs: 1100, endMs: 2000, text: '반갑습니다' },
+      ],
+      'ko',
+    )
+    expect(assembled.text).toBe('안녕하세요 반갑습니다')
+    expect(
+      assembled.text.slice(
+        assembled.segments[1].charStart,
+        assembled.segments[1].charEnd,
+      ),
+    ).toBe('반갑습니다')
+  })
+})
+
+describe('punctuation cleanup helpers', () => {
+  it('flags unpunctuated long Chinese transcripts and skips short or punctuated ones', () => {
+    const unpunctuated =
+      '大家好今天我们来聊一聊学习中文的方法其实每天坚持听写和朗读非常有帮助'
+    const punctuated =
+      '大家好，今天我们来聊一聊学习中文的方法。其实，每天坚持听写和朗读非常有帮助！'
+
+    expect(needsPunctuationCleanup('太短了', 'zh')).toBe(false)
+    expect(needsPunctuationCleanup(unpunctuated, 'zh')).toBe(true)
+    expect(needsPunctuationCleanup(punctuated, 'zh')).toBe(false)
+  })
+
+  it('accepts punctuation and paragraph edits while rejecting truncations or rewrites', () => {
+    const original =
+      '大家好今天我们来聊一聊学习中文的方法其实每天坚持听写和朗读非常有帮助'
+    const punctuationOnly =
+      '大家好，今天我们来聊一聊学习中文的方法。\n其实，每天坚持听写和朗读非常有帮助！'
+    const truncated = '大家好，今天我们来聊一聊学习中文的方法。'
+    const rewritten =
+      '各位朋友下午好，这次节目分享一些完全不同的外语训练技巧以及笔记经验总结。'
+    const withCommentary = `以下是标点后的文本：\n${punctuationOnly}`
+
+    expect(acceptCleanedTranscript(original, punctuationOnly)).toBe(
+      punctuationOnly,
+    )
+    expect(
+      acceptCleanedTranscript(
+        original,
+        '大家好，今天我们来聊一聊学习中文的方法。  \n\n其实，每天坚持听写和朗读非常有帮助！',
+      ),
+    ).toBe(punctuationOnly)
+    expect(acceptCleanedTranscript(original, truncated)).toBeNull()
+    expect(acceptCleanedTranscript(original, rewritten)).toBeNull()
+    expect(acceptCleanedTranscript(original, withCommentary)).toBeNull()
+    expect(acceptCleanedTranscript(original, '   ')).toBeNull()
+    expect(PUNCTUATION_SYSTEM_PROMPT('zh')).toContain('Chinese')
+  })
+})
+
+describe('schemas and store integration', () => {
+  const sampleSource: ProjectSource = {
+    kind: 'youtube',
+    url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+    videoId: 'dQw4w9WgXcQ',
+    title: '中文播客第一集',
+    language: 'zh',
+    method: 'captions',
+    provider: 'youtube-captions',
+    segments: [
+      { startMs: 0, endMs: 1800, charStart: 0, charEnd: 5 },
+      { startMs: 2000, endMs: 4000, charStart: 5, charEnd: 11 },
+    ],
+  }
+
+  beforeEach(() => {
+    useHistoryStore.setState({ past: [], future: [], inactive: {} })
+    useProjectsStore.setState({
+      projectCount: 0,
+      projects: [],
+      activeId: '',
+      deleted: {},
+    })
+  })
+
+  it('validates youtube requests and project sources via zod', () => {
+    expect(
+      youtubeRequestSchema.parse({
+        url: ' https://youtu.be/dQw4w9WgXcQ ',
+      }),
+    ).toEqual({
+      url: 'https://youtu.be/dQw4w9WgXcQ',
+      language: 'zh',
+      mode: 'auto',
+      cleanPunctuation: true,
+    })
+
+    expect(projectSourceSchema.safeParse(sampleSource).success).toBe(true)
+    expect(
+      youtubeRequestSchema.safeParse({
+        url: 'https://youtu.be/dQw4w9WgXcQ',
+        language: 'ja',
+      }).success,
+    ).toBe(false)
+  })
+
+  it('preserves zero-arg addProject behavior and supports initial title, text, and source', () => {
+    const blank = useProjectsStore.getState().addProject()
+    expect(blank.title).toBe('Untitled #1')
+    expect(getText(blank.pt)).toBe('')
+    expect(blank.source).toBeUndefined()
+
+    const imported = useProjectsStore.getState().addProject({
+      title: '中文播客第一集',
+      text: '大家好欢迎来到这里！',
+      source: sampleSource,
+    })
+    expect(imported.title).toBe('中文播客第一集')
+    expect(getText(imported.pt)).toBe('大家好欢迎来到这里！')
+    expect(imported.source).toEqual(sampleSource)
+    expect(useProjectsStore.getState().activeId).toBe(imported.id)
+  })
+
+  it('clones source on duplicateProject and preserves source on applySynced', () => {
+    const imported = useProjectsStore.getState().addProject({
+      title: '中文播客第一集',
+      text: '大家好欢迎来到这里！',
+      source: sampleSource,
+    })
+
+    const copy = useProjectsStore.getState().duplicateProject(imported.id)
+    expect(copy?.source).toEqual(sampleSource)
+    expect(copy?.source).not.toBe(imported.source)
+
+    useProjectsStore.getState().applySynced([
+      {
+        id: 'remote-yt-1',
+        updatedAt: 5000,
+        deleted: false,
+        data: {
+          title: '远端转录',
+          text: '这是同步下来的内容。',
+          doc: defaultDocumentState(),
+          source: sampleSource,
+        },
+      },
+    ])
+
+    const synced = useProjectsStore
+      .getState()
+      .projects.find((p) => p.id === 'remote-yt-1')
+    expect(synced?.title).toBe('远端转录')
+    expect(synced?.source).toEqual(sampleSource)
+  })
+})
+
+describe('streamTranscription client', () => {
+  it('parses chunked NDJSON stage and result events across chunk boundaries', async () => {
+    const encoder = new TextEncoder()
+    const payload =
+      [
+        JSON.stringify({
+          type: 'stage',
+          stage: 'fetching',
+          detail: 'Fetching YouTube video details',
+        }),
+        JSON.stringify({
+          type: 'stage',
+          stage: 'formatting',
+          detail: 'Formatting transcript',
+        }),
+        JSON.stringify({
+          type: 'result',
+          result: {
+            title: '测试视频',
+            text: '你好世界。',
+            language: 'zh',
+            method: 'captions',
+            provider: 'youtube-captions',
+            source: {
+              kind: 'youtube',
+              url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+              videoId: 'dQw4w9WgXcQ',
+              title: '测试视频',
+              language: 'zh',
+              method: 'captions',
+              provider: 'youtube-captions',
+            },
+          },
+        }),
+      ].join('\n') + '\n'
+
+    // Split right through the middle of JSON lines to verify buffering
+    const part1 = encoder.encode(payload.slice(0, 35))
+    const part2 = encoder.encode(payload.slice(35, 110))
+    const part3 = encoder.encode(payload.slice(110))
+
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(part1)
+        controller.enqueue(part2)
+        controller.enqueue(part3)
+        controller.close()
+      },
+    })
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(stream, {
+        status: 200,
+        headers: { 'Content-Type': 'application/x-ndjson' },
+      }),
+    )
+
+    const stages: Array<string> = []
+    const result = await streamTranscription(
+      { kind: 'youtube', url: 'https://youtu.be/dQw4w9WgXcQ' },
+      {
+        onStage: (stage, detail) => stages.push(`${stage}:${detail}`),
+      },
+    )
+
+    expect(stages).toEqual([
+      'fetching:Fetching YouTube video details',
+      'formatting:Formatting transcript',
+    ])
+    expect(result.title).toBe('测试视频')
+    expect(result.text).toBe('你好世界。')
+    fetchSpy.mockRestore()
+  })
+
+  it('throws server JSON error messages on non-2xx responses', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: 'Enter a valid YouTube link' }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+
+    await expect(
+      streamTranscription({ kind: 'youtube', url: 'https://example.com' }),
+    ).rejects.toThrow('Enter a valid YouTube link')
+
+    fetchSpy.mockRestore()
+  })
+})

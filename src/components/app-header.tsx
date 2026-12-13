@@ -16,6 +16,7 @@ import {
   ChevronsUpDownIcon,
   EyeIcon,
   EyeOffIcon,
+  FileAudioIcon,
   HighlighterIcon,
   LayoutGridIcon,
   PanelRightIcon,
@@ -42,6 +43,7 @@ import { highlightSwatchCssColor, styleCssColor } from '@/lib/text-style'
 import { cn } from '@/lib/utils'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { AccountMenu } from './account-menu'
+import { ImportTranscriptDialog } from './import-transcript-dialog'
 import {
   EmphasisDotIcon,
   HighlightSwatches,
@@ -410,58 +412,66 @@ function ProjectSwitcher() {
   const projects = useProjectsStore((state) => state.projects)
   const activeId = useProjectsStore((state) => state.activeId)
   const navigate = useNavigate()
+  const [importOpen, setImportOpen] = useState(false)
 
   const recent = [...projects]
     .sort((a, b) => b.lastUpdated - a.lastUpdated)
     .slice(0, RECENT_PROJECTS)
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon-sm" title="Switch project">
-          <ChevronsUpDownIcon className="size-4" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-56">
-        <DropdownMenuLabel className="text-xs text-muted-foreground">
-          Recent projects
-        </DropdownMenuLabel>
-        {recent.map((project) => (
-          <DropdownMenuItem key={project.id} asChild>
-            <Link
-              to="/projects/$projectId"
-              params={{ projectId: project.id }}
-              replace
-            >
-              <span className="truncate">{project.title}</span>
-              {project.id === activeId && (
-                <CheckIcon className="ml-auto size-4" />
-              )}
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon-sm" title="Switch project">
+            <ChevronsUpDownIcon className="size-4" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-56">
+          <DropdownMenuLabel className="text-xs text-muted-foreground">
+            Recent projects
+          </DropdownMenuLabel>
+          {recent.map((project) => (
+            <DropdownMenuItem key={project.id} asChild>
+              <Link
+                to="/projects/$projectId"
+                params={{ projectId: project.id }}
+                replace
+              >
+                <span className="truncate">{project.title}</span>
+                {project.id === activeId && (
+                  <CheckIcon className="ml-auto size-4" />
+                )}
+              </Link>
+            </DropdownMenuItem>
+          ))}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            onClick={() => {
+              const project = useProjectsStore.getState().addProject()
+              navigate({
+                to: '/projects/$projectId',
+                params: { projectId: project.id },
+                replace: true,
+              })
+            }}
+          >
+            <PlusIcon />
+            New project
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => setImportOpen(true)}>
+            <FileAudioIcon />
+            Import YouTube / audio
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild>
+            <Link to="/" replace>
+              <LayoutGridIcon />
+              All projects
             </Link>
           </DropdownMenuItem>
-        ))}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          onClick={() => {
-            const project = useProjectsStore.getState().addProject()
-            navigate({
-              to: '/projects/$projectId',
-              params: { projectId: project.id },
-              replace: true,
-            })
-          }}
-        >
-          <PlusIcon />
-          New project
-        </DropdownMenuItem>
-        <DropdownMenuItem asChild>
-          <Link to="/" replace>
-            <LayoutGridIcon />
-            All projects
-          </Link>
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <ImportTranscriptDialog open={importOpen} onOpenChange={setImportOpen} />
+    </>
   )
 }
 
