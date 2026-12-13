@@ -3,6 +3,7 @@ import { useDocumentStore } from '@/lib/stores/document-store'
 import { Button } from './ui/button'
 import {
   ChevronsUpDownIcon,
+  FileDownIcon,
   InfoIcon,
   LayoutIcon,
   Loader,
@@ -18,6 +19,10 @@ import { cn } from '@/lib/utils'
 import { getDisplayText } from '@/lib/script'
 import type { Script } from '@/lib/script'
 import { isVertical, writingModes } from '@/lib/geometry'
+import { useLexiconStore } from '@/lib/hsk'
+import { buildPdfExportPayload, safePdfFilename } from '@/lib/pdf-export'
+import { hiddenPinyin } from '@/lib/words'
+import type { PinyinMode } from '@/lib/words'
 import { Page } from './page'
 import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
@@ -35,12 +40,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip'
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from './ui/dropdown-menu'
-import type { PinyinMode } from '@/lib/words'
 
 interface ControlLabelProps {
   label: string
@@ -220,10 +225,113 @@ let printRoot: Root | null = null
 interface PrintButtonProps {
   className?: string
 }
-// Renders every page into a container that's only shown when printing (see
-// styles.css) and prints straight from the click, as iOS Safari ignores
-// print() once the tap has been handled
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
+// Print or export the active project as a server-rendered vector PDF.
+// Direct browser printing runs straight from the click (iOS Safari ignores
+// print() once the tap has ended); Export PDF uses Cloudflare Browser
+// Rendering so it works identically in Arc Search on iOS and every browser.
 export function PrintButton(props: PrintButtonProps) {
+  const [exporting, setExporting] = useState(false)
+
+  const handleExportPdf = async () => {
+    if (exporting) return
+    setExporting(true)
+    const toastId = toast.loading('Generating PDF…')
+    try {
+      const documentStore = useDocumentStore.getState()
+      const project = useProjectsStore.getState().getActiveProject()
+      const layout = getLayout(project.pt, documentStore.columns)
+      const analysis = activeAnalysis()
+      const levels = useLexiconStore.getState().lexicon?.levels
+      const hidden = hiddenPinyin(
+        analysis,
+        documentStore.pinyinMode,
+        levels,
+        documentStore.hskLevel,
+      )
+      const display = getDisplayText(project.pt, documentStore.script)
+      const payload = buildPdfExportPayload(
+        project.title,
+        documentStore,
+        layout,
+        analysis,
+        hidden,
+        display,
+      )
+
+      const response = await fetch('/api/export/pdf', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      if (!response.ok) {
+        const detail = (await response.text()).trim()
+        throw new Error(detail || `HTTP ${response.status}`)
+      }
+
+      const blob = await response.blob()
+      const filename = safePdfFilename(project.title)
+      const file = new File([blob], filename, { type: 'application/pdf' })
+
+      toast.dismiss(toastId)
+
+      const canShareFile =
+        typeof navigator.share === 'function' &&
+        typeof navigator.canShare === 'function' &&
+        navigator.canShare({ files: [file] })
+
+      if (canShareFile) {
+        try {
+          await navigator.share({ files: [file], title: project.title })
+          return
+        } catch (shareErr) {
+          if (
+            shareErr instanceof DOMException &&
+            shareErr.name === 'AbortError'
+          ) {
+            return
+          }
+          // iOS Safari/WKWebView can expire user activation while awaiting the
+          // server PDF; offer a 1-tap Share / Save button with a fresh gesture.
+          toast.success('PDF ready', {
+            description: filename,
+            duration: 15_000,
+            action: {
+              label: 'Share / Print',
+              onClick: () => {
+                void navigator
+                  .share({ files: [file], title: project.title })
+                  .catch(() => downloadBlob(blob, filename))
+              },
+            },
+          })
+          return
+        }
+      }
+
+      downloadBlob(blob, filename)
+      toast.success('PDF exported', { description: filename })
+    } catch (err) {
+      toast.dismiss(toastId)
+      toast.error('PDF export failed', {
+        description:
+          err instanceof Error ? err.message : 'Please try again in a moment.',
+      })
+    } finally {
+      setExporting(false)
+    }
+  }
+
   const handlePrint = () => {
     // left in place after printing, as iOS reports the print finished before
     // it has used the pages, so it's replaced on the next print instead
@@ -270,24 +378,46 @@ export function PrintButton(props: PrintButtonProps) {
     setTimeout(() => {
       window.removeEventListener('beforeprint', handleBeforePrint)
       if (!printing) {
-        toast.error("This browser can't print", {
-          description: 'Open the page in Safari or Chrome to print it.',
+        toast.error("This browser can't print directly", {
+          description: 'Export a PDF instead to print or share.',
+          action: {
+            label: 'Export PDF',
+            onClick: () => void handleExportPdf(),
+          },
         })
       }
     }, 1000)
   }
 
   return (
-    <Button
-      variant="ghost"
-      onClick={handlePrint}
-      size="icon-sm"
-      title="Print"
-      aria-label="Print"
-      className={props.className}
-    >
-      <PrinterIcon className="size-4" />
-    </Button>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          title="Print or export PDF"
+          aria-label="Print or export PDF"
+          disabled={exporting}
+          className={props.className}
+        >
+          {exporting ? (
+            <Loader className="size-4 animate-spin" />
+          ) : (
+            <PrinterIcon className="size-4" />
+          )}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-44">
+        <DropdownMenuItem onSelect={handlePrint}>
+          <PrinterIcon />
+          Print
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void handleExportPdf()}>
+          <FileDownIcon />
+          Export PDF
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 

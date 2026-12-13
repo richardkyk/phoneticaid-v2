@@ -1,17 +1,23 @@
 import handler, { createServerEntry } from '@tanstack/react-start/server-entry'
 import { env } from 'cloudflare:workers'
 import { getAuth } from './lib/auth'
+import { handlePdfExport } from './lib/pdf-worker'
 
-// The worker's entry: TanStack Start, plus the sync websocket, which goes to
-// the signed in user's SyncRoom
+// The worker's entry: TanStack Start, plus the sync websocket (SyncRoom)
+// and server-side PDF export (Cloudflare Browser Rendering)
 
 export { SyncRoom } from './lib/sync/room'
 
 const SYNC_SOCKET = '/api/sync/socket'
+const PDF_EXPORT = '/api/export/pdf'
 
 export default createServerEntry({
   async fetch(request, opts) {
-    if (new URL(request.url).pathname === SYNC_SOCKET) {
+    const { pathname } = new URL(request.url)
+    if (pathname === PDF_EXPORT) {
+      return handlePdfExport(request, env.BROWSER)
+    }
+    if (pathname === SYNC_SOCKET) {
       if (request.headers.get('Upgrade') !== 'websocket') {
         return new Response('Expected a websocket', { status: 426 })
       }

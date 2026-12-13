@@ -12,6 +12,10 @@
     "binding": "AI",
     "remote": true,
   },
+  // headless Chromium for consistent vector PDF export (/api/export/pdf)
+  "browser": {
+    "binding": "BROWSER",
+  },
   // accounts (Better Auth) and synced projects
   "d1_databases": [
     {
