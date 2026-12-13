@@ -19,7 +19,8 @@ import type { ProjectView } from '@/lib/project-organization'
 import { useProjectsStore } from '@/lib/stores/projects-store'
 import type { Project } from '@/lib/stores/projects-store'
 import { formatDisplayImportError } from '@/lib/transcribe/errors'
-import { retryProjectImport } from '@/lib/transcribe/retry'
+import { reimportProject, retryProjectImport } from '@/lib/transcribe/retry'
+import { canReimportSource } from '@/lib/transcribe/source-meta'
 import { getText } from '@/lib/piece-table'
 import { pageSize } from '@/lib/geometry'
 import { cn } from '@/lib/utils'
@@ -305,6 +306,7 @@ function ProjectCard({
     ? formatDisplayImportError(importJob.error)
     : undefined
   const [retrying, setRetrying] = useState(false)
+  const [reimporting, setReimporting] = useState(false)
   const tags = project.tags ?? []
   const primaryTag =
     (selectedTag
@@ -325,6 +327,31 @@ function ProjectCard({
       )
     } finally {
       setRetrying(false)
+    }
+  }
+
+  const handleReimport = async () => {
+    if (reimporting) return
+    if (
+      getText(project.pt).trim().length > 0 &&
+      !window.confirm(
+        'Re-import this YouTube video? This will replace the current document text.',
+      )
+    ) {
+      return
+    }
+    setReimporting(true)
+    try {
+      await reimportProject(project)
+      toast.info(`Re-importing "${project.title}" in the background`)
+    } catch (err) {
+      toast.error(
+        formatDisplayImportError(
+          err instanceof Error ? err.message : undefined,
+        ),
+      )
+    } finally {
+      setReimporting(false)
     }
   }
 
@@ -418,6 +445,19 @@ function ProjectCard({
                   Retry import
                 </DropdownMenuItem>
               )}
+              {canReimportSource(project.source) &&
+                !isImporting &&
+                !isImportFailed && (
+                  <DropdownMenuItem
+                    disabled={reimporting}
+                    onSelect={() => {
+                      void handleReimport()
+                    }}
+                  >
+                    <RotateCwIcon className="text-muted-foreground" />
+                    Re-import
+                  </DropdownMenuItem>
+                )}
               <DropdownMenuItem onSelect={() => onEditTags(project.id)}>
                 <TagIcon className="text-muted-foreground" />
                 Edit tags

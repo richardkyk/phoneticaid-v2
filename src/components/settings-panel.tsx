@@ -2,6 +2,7 @@ import { useUiStore } from '@/lib/stores/ui-store'
 import type { PanelTab } from '@/lib/stores/ui-store'
 import { cn } from '@/lib/utils'
 import { AccountMenu } from './account-menu'
+import { SourceToolbar } from './source-toolbar'
 import {
   LayoutToolbar,
   PinyinToolbar,
@@ -85,6 +86,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
           <PinyinToolbar />
           <LayoutToolbar />
           <SpacingToolbar />
+          <SourceToolbar />
         </div>
       ) : (
         // only the history scrolls, under the translation settings

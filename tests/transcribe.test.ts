@@ -18,7 +18,13 @@ import {
   formatDisplayImportError,
   toUserFacingTranscribeError,
 } from '@/lib/transcribe/errors'
-import { retryProjectImport } from '@/lib/transcribe/retry'
+import { reimportProject, retryProjectImport } from '@/lib/transcribe/retry'
+import {
+  canReimportSource,
+  formatSourceContentType,
+  formatSourceKind,
+  formatSourceMethod,
+} from '@/lib/transcribe/source-meta'
 import { transcribeYouTubeWithGemini } from '@/lib/transcribe/worker'
 import {
   PUNCTUATION_SYSTEM_PROMPT,
@@ -1302,6 +1308,205 @@ describe('retryProjectImport', () => {
     )
 
     fetchSpy.mockRestore()
+  })
+})
+
+describe('source metadata display helpers', () => {
+  it('formats source kind, method/provider, content type, and re-import eligibility', () => {
+    expect(formatSourceKind('youtube')).toBe('YouTube')
+    expect(formatSourceKind('audio')).toBe('Audio file')
+
+    expect(formatSourceMethod('captions')).toBe('YouTube captions')
+    expect(formatSourceMethod('captions', 'youtube-captions')).toBe(
+      'YouTube captions',
+    )
+    expect(formatSourceMethod('gemini')).toBe('Gemini (audio + video)')
+    expect(formatSourceMethod('gemini', 'gemini-3.8-flash')).toBe(
+      'Gemini (audio + video)',
+    )
+    expect(formatSourceMethod('asr', 'openai-whisper')).toBe('Whisper (OpenAI)')
+    expect(formatSourceMethod('asr', 'workers-ai-whisper')).toBe(
+      'Whisper (Workers AI)',
+    )
+    expect(formatSourceMethod('asr')).toBe('Whisper')
+    expect(formatSourceMethod('asr', 'custom-asr')).toBe('Whisper')
+
+    expect(formatSourceContentType('lyrics')).toBe('Lyrics')
+    expect(formatSourceContentType('speech')).toBe('Speech')
+    expect(formatSourceContentType(undefined)).toBeNull()
+
+    expect(
+      canReimportSource({
+        kind: 'youtube',
+        url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        language: 'zh',
+        method: 'gemini',
+      }),
+    ).toBe(true)
+    expect(
+      canReimportSource({
+        kind: 'youtube',
+        language: 'zh',
+        method: 'captions',
+      }),
+    ).toBe(false)
+    expect(
+      canReimportSource({
+        kind: 'youtube',
+        url: '   ',
+        language: 'zh',
+        method: 'captions',
+      }),
+    ).toBe(false)
+    expect(
+      canReimportSource({
+        kind: 'audio',
+        url: 'https://example.com/audio.mp3',
+        language: 'zh',
+        method: 'asr',
+      }),
+    ).toBe(false)
+    expect(canReimportSource(undefined)).toBe(false)
+  })
+})
+
+describe('reimportProject', () => {
+  beforeEach(() => {
+    useHistoryStore.setState({ past: [], future: [], inactive: {} })
+    useProjectsStore.setState({
+      projectCount: 0,
+      projects: [],
+      activeId: '',
+      deleted: {},
+    })
+  })
+
+  it('starts a new YouTube job in place while preserving id, tags, archived, and doc settings', async () => {
+    const project = useProjectsStore.getState().addProject({
+      title: '鹿耳門',
+      text: '舊的歌詞內容',
+      tags: ['Songs', 'Taiwan'],
+      archived: true,
+      source: {
+        kind: 'youtube',
+        url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        videoId: 'dQw4w9WgXcQ',
+        language: 'zh',
+        method: 'gemini',
+        contentType: 'lyrics',
+        provider: 'gemini-3.8-flash',
+      },
+    })
+    const customDoc = {
+      ...defaultDocumentState(),
+      fontSize: 16,
+      columns: 12,
+      script: 'traditional' as const,
+    }
+    useProjectsStore.getState().setActiveProjectAttribute({ doc: customDoc })
+    const currentProject = useProjectsStore
+      .getState()
+      .projects.find((p) => p.id === project.id)!
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          jobId: '77777777-8888-9999-aaaa-bbbbbbbbbbbb',
+          status: 'running',
+          stage: 'transcribing',
+          stageDetail: 'Transcribing YouTube video with Gemini',
+          title: '鹿耳門',
+          kind: 'youtube',
+          url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+          language: 'zh',
+          updatedAt: 1700000003000,
+        } satisfies ImportJobSnapshot),
+        { status: 202, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+
+    try {
+      await reimportProject(currentProject)
+
+      expect(fetchSpy).toHaveBeenCalledTimes(1)
+      expect(fetchSpy).toHaveBeenCalledWith(
+        '/api/transcribe/jobs',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({
+            url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+            language: 'zh',
+            mode: 'auto',
+            cleanPunctuation: true,
+          }),
+        }),
+      )
+
+      const projects = useProjectsStore.getState().projects
+      expect(projects).toHaveLength(1)
+      expect(projects[0].id).toBe(project.id)
+      expect(projects[0].tags).toEqual(['Songs', 'Taiwan'])
+      expect(projects[0].archived).toBe(true)
+      expect(projects[0].doc).toEqual(customDoc)
+      expect(projects[0].importJob).toEqual({
+        jobId: '77777777-8888-9999-aaaa-bbbbbbbbbbbb',
+        status: 'running',
+        stage: 'transcribing',
+        stageDetail: 'Transcribing YouTube video with Gemini',
+        kind: 'youtube',
+        url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        language: 'zh',
+        mode: 'auto',
+        cleanPunctuation: true,
+      })
+    } finally {
+      fetchSpy.mockRestore()
+    }
+  })
+
+  it('rejects audio, missing-url, and manual projects with UserFacingTranscribeError', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+    const audioProject = useProjectsStore.getState().addProject({
+      title: 'Voice memo',
+      text: '你好',
+      source: {
+        kind: 'audio',
+        language: 'zh',
+        method: 'asr',
+        provider: 'openai-whisper',
+      },
+    })
+    const manualProject = useProjectsStore.getState().addProject({
+      title: 'Manual note',
+      text: '手寫筆記',
+    })
+    const missingUrlProject = useProjectsStore.getState().addProject({
+      title: 'Missing URL',
+      text: '內容',
+      source: {
+        kind: 'youtube',
+        language: 'zh',
+        method: 'captions',
+      },
+    })
+
+    try {
+      for (const candidate of [
+        audioProject,
+        manualProject,
+        missingUrlProject,
+      ]) {
+        await expect(reimportProject(candidate)).rejects.toThrow(
+          UserFacingTranscribeError,
+        )
+        await expect(reimportProject(candidate)).rejects.toThrow(
+          'Only YouTube imports can be re-imported automatically.',
+        )
+      }
+      expect(fetchSpy).not.toHaveBeenCalled()
+    } finally {
+      fetchSpy.mockRestore()
+    }
   })
 })
 
