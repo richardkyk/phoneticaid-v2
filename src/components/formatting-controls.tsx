@@ -36,7 +36,6 @@ interface TextColorSwatchesProps {
   onSelect: (color: TextColor | null, e: React.MouseEvent) => void
   onKeepFocus?: (e: React.SyntheticEvent) => void
   buttonClassName?: string
-  surface?: 'light' | 'dark'
 }
 
 export function TextColorSwatches({
@@ -44,10 +43,7 @@ export function TextColorSwatches({
   onSelect,
   onKeepFocus,
   buttonClassName = 'size-5',
-  surface = 'light',
 }: TextColorSwatchesProps) {
-  const darkSurface = surface === 'dark'
-
   return (
     <>
       <button
@@ -60,24 +56,18 @@ export function TextColorSwatches({
         onClick={(e) => onSelect(null, e)}
         className={cn(
           'flex shrink-0 items-center justify-center rounded-full transition-transform hover:scale-110',
-          darkSurface && 'active:bg-white/20',
           buttonClassName,
         )}
       >
         <span
-          className={cn(
-            'flex size-4 items-center justify-center rounded-full border',
-            darkSurface
-              ? 'border-white/50 bg-neutral-950'
-              : 'border-foreground/20',
-          )}
-          style={darkSurface ? undefined : { backgroundColor: 'var(--ink)' }}
+          className="flex size-4 items-center justify-center rounded-full border border-foreground/20"
+          style={{ backgroundColor: 'var(--ink)' }}
           aria-hidden="true"
         >
           {value === null && (
             <CheckIcon
-              className={cn('size-2.5 stroke-[3]', darkSurface && 'text-white')}
-              style={darkSurface ? undefined : { color: 'var(--paper-bg)' }}
+              className="size-2.5 stroke-[3]"
+              style={{ color: 'var(--paper-bg)' }}
               aria-hidden="true"
             />
           )}
@@ -98,17 +88,11 @@ export function TextColorSwatches({
             onClick={(e) => onSelect(color, e)}
             className={cn(
               'flex shrink-0 items-center justify-center rounded-full transition-transform hover:scale-110',
-              darkSurface && 'active:bg-white/20',
               buttonClassName,
             )}
           >
             <span
-              className={cn(
-                'flex size-4 items-center justify-center rounded-full ring-1',
-                darkSurface
-                  ? 'ring-white/25'
-                  : 'ring-black/10 dark:ring-white/15',
-              )}
+              className="flex size-4 items-center justify-center rounded-full ring-1 ring-black/10 dark:ring-white/15"
               style={{ backgroundColor: styleCssColor(color) }}
               aria-hidden="true"
             >
@@ -131,7 +115,6 @@ interface HighlightSwatchesProps {
   onSelect: (color: HighlightColor | null, e: React.MouseEvent) => void
   onKeepFocus?: (e: React.SyntheticEvent) => void
   buttonClassName?: string
-  surface?: 'light' | 'dark'
 }
 
 export function HighlightSwatches({
@@ -139,9 +122,7 @@ export function HighlightSwatches({
   onSelect,
   onKeepFocus,
   buttonClassName = 'size-5',
-  surface = 'light',
 }: HighlightSwatchesProps) {
-  const darkSurface = surface === 'dark'
   const noneActive = value === null
 
   return (
@@ -156,33 +137,22 @@ export function HighlightSwatches({
         onClick={(e) => onSelect(null, e)}
         className={cn(
           'flex shrink-0 items-center justify-center rounded-full transition-transform hover:scale-110',
-          darkSurface && 'active:bg-white/20',
           buttonClassName,
         )}
       >
         <span
           className={cn(
-            'relative flex size-4 items-center justify-center overflow-hidden rounded-full',
-            darkSurface
-              ? noneActive
-                ? 'border-[1.5px] border-white bg-neutral-950'
-                : 'border border-white/40 bg-neutral-950'
-              : noneActive
-                ? 'border-[1.5px] border-[var(--brand)] bg-background'
-                : 'border border-foreground/25 bg-background',
+            'relative flex size-4 items-center justify-center overflow-hidden rounded-full bg-background',
+            noneActive
+              ? 'border-[1.5px] border-[var(--brand)]'
+              : 'border border-foreground/25',
           )}
           aria-hidden="true"
         >
           <span
             className={cn(
               'h-[1.5px] w-4 -rotate-45',
-              darkSurface
-                ? noneActive
-                  ? 'bg-white'
-                  : 'bg-white/60'
-                : noneActive
-                  ? 'bg-[var(--brand)]'
-                  : 'bg-foreground/45',
+              noneActive ? 'bg-[var(--brand)]' : 'bg-foreground/45',
             )}
           />
         </span>
@@ -203,17 +173,11 @@ export function HighlightSwatches({
             onClick={(e) => onSelect(color, e)}
             className={cn(
               'flex shrink-0 items-center justify-center rounded-full transition-transform hover:scale-110',
-              darkSurface && 'active:bg-white/20',
               buttonClassName,
             )}
           >
             <span
-              className={cn(
-                'flex size-4 items-center justify-center rounded-full ring-1',
-                darkSurface
-                  ? 'ring-white/25'
-                  : 'ring-black/10 dark:ring-white/15',
-              )}
+              className="flex size-4 items-center justify-center rounded-full ring-1 ring-black/10 dark:ring-white/15"
               style={{ backgroundColor: highlightSwatchCssColor(color) }}
               aria-hidden="true"
             >

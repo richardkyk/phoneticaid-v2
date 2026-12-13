@@ -13,7 +13,6 @@ import type {
 import { spanRect } from '@/lib/geometry'
 import type { WritingMode } from '@/lib/geometry'
 import { buildLayout } from '@/lib/layout'
-import { extractStyleRuns } from '@/lib/piece-table'
 import type { PieceTable } from '@/lib/piece-table'
 import { parseLexicon, useLexiconStore } from '@/lib/hsk'
 import { useCameraStore } from '@/lib/stores/camera-store'
@@ -837,11 +836,6 @@ describe('EditMenu selection actions', () => {
       'Cut',
       'Copy',
       'Paste',
-      'Bold',
-      'Underline',
-      'Dot',
-      'Color',
-      'Highlight',
       'Translate',
       'Dictionary',
       'Select All',
@@ -854,154 +848,9 @@ describe('EditMenu selection actions', () => {
       'Cut',
       'Copy',
       'Paste',
-      'Bold',
-      'Underline',
-      'Dot',
-      'Color',
-      'Highlight',
       'Dictionary',
       'Select All',
     ])
-  })
-
-  it('toggles Bold from the selection pill while keeping selection and menu active', () => {
-    renderMenu()
-    const boldButton = () =>
-      Array.from(container.querySelectorAll('button')).find(
-        (b) => b.textContent === 'Bold',
-      )!
-
-    expect(boldButton().getAttribute('aria-pressed')).toBe('false')
-
-    act(() => {
-      boldButton().click()
-    })
-    expect(
-      extractStyleRuns(useProjectsStore.getState().getActiveProject().pt),
-    ).toEqual([{ start: 0, end: 2, bold: true }])
-    expect(boldButton().getAttribute('aria-pressed')).toBe('true')
-    expect(useEditMenuStore.getState().mode).toBe('selection')
-    expect(useCursorStore.getState().getSelection()?.start.index).toBe(0)
-    expect(useCursorStore.getState().getSelection()?.end.index).toBe(2)
-
-    act(() => {
-      boldButton().click()
-    })
-    expect(
-      extractStyleRuns(useProjectsStore.getState().getActiveProject().pt),
-    ).toEqual([])
-    expect(boldButton().getAttribute('aria-pressed')).toBe('false')
-  })
-
-  it('toggles the Color swatch bar, applies and clears colors without dropping selection, and returns via Back', () => {
-    renderMenu()
-    const colorButton = Array.from(container.querySelectorAll('button')).find(
-      (b) => b.textContent === 'Color',
-    )!
-
-    act(() => {
-      colorButton.click()
-    })
-
-    const backButton = container.querySelector(
-      'button[aria-label="Back"]',
-    ) as HTMLButtonElement
-    const redButton = container.querySelector(
-      'button[aria-label="Red"]',
-    ) as HTMLButtonElement
-    const defaultButton = container.querySelector(
-      'button[aria-label="Default color"]',
-    ) as HTMLButtonElement
-    expect(backButton).not.toBeNull()
-    expect(redButton).not.toBeNull()
-    expect(defaultButton).not.toBeNull()
-
-    act(() => {
-      redButton.click()
-    })
-    expect(
-      extractStyleRuns(useProjectsStore.getState().getActiveProject().pt),
-    ).toEqual([{ start: 0, end: 2, color: 'red' }])
-    expect(redButton.getAttribute('aria-pressed')).toBe('true')
-    expect(useCursorStore.getState().getSelection()?.end.index).toBe(2)
-
-    act(() => {
-      defaultButton.click()
-    })
-    expect(
-      extractStyleRuns(useProjectsStore.getState().getActiveProject().pt),
-    ).toEqual([])
-    expect(defaultButton.getAttribute('aria-pressed')).toBe('true')
-
-    act(() => {
-      backButton.click()
-    })
-    expect(buttonLabels()).toContain('Bold')
-    expect(buttonLabels()).toContain('Color')
-  })
-
-  it('toggles Underline, Dot, and Highlight swatch bar while keeping selection active', () => {
-    renderMenu()
-    const findButton = (label: string) =>
-      Array.from(container.querySelectorAll('button')).find(
-        (b) => b.textContent === label,
-      )!
-
-    act(() => {
-      findButton('Underline').click()
-      findButton('Dot').click()
-    })
-    expect(
-      extractStyleRuns(useProjectsStore.getState().getActiveProject().pt),
-    ).toEqual([{ start: 0, end: 2, underline: true, dot: true }])
-    expect(findButton('Underline').getAttribute('aria-pressed')).toBe('true')
-    expect(findButton('Dot').getAttribute('aria-pressed')).toBe('true')
-    expect(useEditMenuStore.getState().mode).toBe('selection')
-    expect(useCursorStore.getState().getSelection()?.end.index).toBe(2)
-
-    act(() => {
-      findButton('Highlight').click()
-    })
-    const backButton = container.querySelector(
-      'button[aria-label="Back"]',
-    ) as HTMLButtonElement
-    const yellowButton = container.querySelector(
-      'button[aria-label="Yellow highlight"]',
-    ) as HTMLButtonElement
-    const noHighlightButton = container.querySelector(
-      'button[aria-label="No highlight"]',
-    ) as HTMLButtonElement
-    expect(backButton).not.toBeNull()
-    expect(yellowButton).not.toBeNull()
-    expect(yellowButton.className).not.toContain('ring-2')
-    expect(noHighlightButton.getAttribute('aria-pressed')).toBe('true')
-
-    act(() => {
-      yellowButton.click()
-    })
-    expect(
-      extractStyleRuns(useProjectsStore.getState().getActiveProject().pt),
-    ).toEqual([
-      { start: 0, end: 2, underline: true, dot: true, highlight: 'yellow' },
-    ])
-    expect(yellowButton.getAttribute('aria-pressed')).toBe('true')
-    expect(yellowButton.querySelector('svg')).not.toBeNull()
-    expect(useCursorStore.getState().getSelection()?.end.index).toBe(2)
-
-    act(() => {
-      noHighlightButton.click()
-    })
-    expect(
-      extractStyleRuns(useProjectsStore.getState().getActiveProject().pt),
-    ).toEqual([{ start: 0, end: 2, underline: true, dot: true }])
-    expect(noHighlightButton.getAttribute('aria-pressed')).toBe('true')
-
-    act(() => {
-      backButton.click()
-    })
-    expect(buttonLabels()).toContain('Underline')
-    expect(buttonLabels()).toContain('Dot')
-    expect(buttonLabels()).toContain('Highlight')
   })
 
   it('Translate action hides menu, clears prior lookup, blurs textarea, and triggers translation', () => {

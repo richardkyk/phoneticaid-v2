@@ -9,15 +9,7 @@ import {
   deleteAtCursor,
   displayedSelection,
   insertAtCursor,
-  setColorSelection,
-  setHighlightSelection,
-  toggleBoldSelection,
-  toggleDotSelection,
-  toggleUnderlineSelection,
-  useActiveTextStyle,
 } from '@/lib/stores/piece-table-store'
-import { highlightSwatchCssColor, styleCssColor } from '@/lib/text-style'
-import type { HighlightColor, TextColor } from '@/lib/text-style'
 import { useProjectsStore } from '@/lib/stores/projects-store'
 import { useLexiconStore } from '@/lib/hsk'
 import { useReadingsStore } from '@/lib/stores/readings-store'
@@ -37,7 +29,6 @@ import {
 import { MOBILE_HEADER_HEIGHT } from '@/lib/mobile-chrome'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { isLookedUp } from './dictionary-card'
-import { HighlightSwatches, TextColorSwatches } from './formatting-controls'
 import { selectableIndexAtCaret, selectWordAtCaret } from './touch-gestures'
 
 // Clearance from the text so the menu never overlaps selection handles (44px
@@ -126,13 +117,10 @@ function OpenEditMenu(props: OpenEditMenuProps) {
 
   const wrapperRef = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
-  const [subMenu, setSubMenu] = useState<'main' | 'color' | 'highlight'>('main')
   const [menuSize, setMenuSize] = useState({
     width: DEFAULT_MENU_WIDTH,
     height: DEFAULT_MENU_HEIGHT,
   })
-  const activeStyle = useActiveTextStyle()
-  const activeSubMenu = mode === 'selection' ? subMenu : 'main'
 
   const layout = getLayout(pt, document.columns)
   const analysis = getAnalysis(
@@ -142,14 +130,7 @@ function OpenEditMenu(props: OpenEditMenuProps) {
     project.pickedReadings,
   )
 
-  const items: Array<{
-    label: string
-    action: () => void
-    isPaste?: boolean
-    active?: boolean
-    colorDot?: TextColor | null | 'mixed'
-    highlightDot?: HighlightColor | null | 'mixed'
-  }> =
+  const items: Array<{ label: string; action: () => void; isPaste?: boolean }> =
     mode === 'caret'
       ? (() => {
           const text = getText(pt)
@@ -194,31 +175,6 @@ function OpenEditMenu(props: OpenEditMenuProps) {
             { label: 'Cut', action: cut },
             { label: 'Copy', action: copy },
             { label: 'Paste', action: () => void paste(), isPaste: true },
-            {
-              label: 'Bold',
-              action: toggleBoldSelection,
-              active: activeStyle.bold,
-            },
-            {
-              label: 'Underline',
-              action: toggleUnderlineSelection,
-              active: activeStyle.underline,
-            },
-            {
-              label: 'Dot',
-              action: toggleDotSelection,
-              active: activeStyle.dot,
-            },
-            {
-              label: 'Color',
-              action: () => setSubMenu('color'),
-              colorDot: activeStyle.color,
-            },
-            {
-              label: 'Highlight',
-              action: () => setSubMenu('highlight'),
-              highlightDot: activeStyle.highlight,
-            },
             ...(translateEnabled
               ? [{ label: 'Translate', action: translateAction }]
               : []),
@@ -231,10 +187,7 @@ function OpenEditMenu(props: OpenEditMenuProps) {
           ]
         })()
 
-  const itemsKey =
-    activeSubMenu !== 'main'
-      ? `submenu-${activeSubMenu}`
-      : items.map((item) => item.label).join('|')
+  const itemsKey = items.map((item) => item.label).join('|')
 
   useLayoutEffect(() => {
     const el = menuRef.current
@@ -354,98 +307,38 @@ function OpenEditMenu(props: OpenEditMenuProps) {
         ref={menuRef}
         className="flex max-w-[calc(100vw-16px)] overflow-x-auto overflow-y-hidden rounded-xl bg-neutral-900/95 text-xs font-medium text-white shadow-xl ring-1 ring-white/10 backdrop-blur-md [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
-        {activeSubMenu !== 'main' ? (
-          <>
-            <button
-              type="button"
-              aria-label="Back"
-              className="min-h-10 shrink-0 px-2.5 whitespace-nowrap active:bg-white/20"
-              onClick={(e) => {
-                e.stopPropagation()
-                clearEditMenuInteracting()
-                setSubMenu('main')
-              }}
-            >
-              Back
-            </button>
-            <div className="flex items-center gap-1 border-l border-white/15 px-2.5">
-              {activeSubMenu === 'color' ? (
-                <TextColorSwatches
-                  value={activeStyle.color}
-                  surface="dark"
-                  buttonClassName="size-7"
-                  onSelect={(color, e) => {
-                    e.stopPropagation()
-                    clearEditMenuInteracting()
-                    setColorSelection(color)
-                  }}
-                />
-              ) : (
-                <HighlightSwatches
-                  value={activeStyle.highlight}
-                  surface="dark"
-                  buttonClassName="size-7"
-                  onSelect={(color, e) => {
-                    e.stopPropagation()
-                    clearEditMenuInteracting()
-                    setHighlightSelection(color)
-                  }}
-                />
-              )}
-            </div>
-          </>
-        ) : (
-          items.map((item, i) => (
-            <button
-              key={item.label}
-              type="button"
-              aria-pressed={item.active !== undefined ? item.active : undefined}
-              className={
-                'flex min-h-10 shrink-0 items-center gap-1.5 px-2.5 whitespace-nowrap active:bg-white/20' +
-                (i > 0 ? ' border-l border-white/15' : '') +
-                (item.active ? ' bg-white/20 font-bold' : '')
+        {items.map((item, i) => (
+          <button
+            key={item.label}
+            type="button"
+            className={
+              'min-h-10 shrink-0 px-2.5 whitespace-nowrap active:bg-white/20' +
+              (i > 0 ? ' border-l border-white/15' : '')
+            }
+            onPointerDown={() => {
+              // iOS Safari pauses repaints while showing its Paste confirmation
+              // pill, so make our menu invisible (still tappable) before click.
+              if (item.isPaste && wrapperRef.current) {
+                wrapperRef.current.style.opacity = '0'
               }
-              onPointerDown={() => {
-                // iOS Safari pauses repaints while showing its Paste confirmation
-                // pill, so make our menu invisible (still tappable) before click.
-                if (item.isPaste && wrapperRef.current) {
-                  wrapperRef.current.style.opacity = '0'
-                }
-              }}
-              onPointerCancel={() => {
-                if (item.isPaste && wrapperRef.current) {
-                  wrapperRef.current.style.opacity = ''
-                }
-              }}
-              onClick={(e) => {
-                e.stopPropagation()
-                clearEditMenuInteracting()
-                if (item.isPaste) {
-                  flushSync(() => useEditMenuStore.getState().hide())
-                }
-                item.action()
-              }}
-            >
-              {item.colorDot && item.colorDot !== 'mixed' && (
-                <span
-                  className="size-2.5 rounded-full ring-1 ring-white/40"
-                  style={{ backgroundColor: styleCssColor(item.colorDot) }}
-                  aria-hidden="true"
-                />
-              )}
-              {item.highlightDot && item.highlightDot !== 'mixed' && (
-                <span
-                  className="size-2.5 rounded-full ring-1 ring-white/40"
-                  style={{
-                    backgroundColor: highlightSwatchCssColor(item.highlightDot),
-                  }}
-                  aria-hidden="true"
-                />
-              )}
-              {item.label}
-            </button>
-          ))
-        )}
+            }}
+            onPointerCancel={() => {
+              if (item.isPaste && wrapperRef.current) {
+                wrapperRef.current.style.opacity = ''
+              }
+            }}
+            onClick={(e) => {
+              e.stopPropagation()
+              clearEditMenuInteracting()
+              if (item.isPaste) {
+                flushSync(() => useEditMenuStore.getState().hide())
+              }
+              item.action()
+            }}
+          >
+            {item.label}
+          </button>
+        ))}
       </div>
       <div
         aria-hidden
