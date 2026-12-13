@@ -108,7 +108,7 @@ interface SwitchControlProps {
 }
 export function SwitchControl(props: SwitchControlProps) {
   return (
-    <div className="flex min-h-7 items-center justify-between gap-2">
+    <div className="flex min-h-8 items-center justify-between gap-2">
       <ControlLabel label={props.label} htmlFor={props.id} hint={props.hint} />
       <Switch
         id={props.id}
@@ -498,7 +498,7 @@ export function TextToolbar() {
   return (
     <CollapsibleToolbar name="Text" icon={<TypeIcon />}>
       <SettingRow>
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex min-h-8 items-center justify-between gap-2">
           <ControlLabel label="Format" />
           <div className="flex items-center gap-1">
             <button
@@ -510,7 +510,7 @@ export function TextToolbar() {
               onMouseDown={keepFocus}
               onClick={toggleBoldSelection}
               className={cn(
-                'flex size-7 items-center justify-center rounded-md border text-xs font-bold transition-colors',
+                'flex size-8 items-center justify-center rounded-lg border text-xs font-bold transition-colors',
                 activeStyle.bold
                   ? 'border-[var(--brand)]/40 bg-[var(--brand)]/12 text-[var(--brand)]'
                   : 'border-border bg-background text-muted-foreground hover:bg-accent/50 hover:text-foreground',
@@ -527,7 +527,7 @@ export function TextToolbar() {
               onMouseDown={keepFocus}
               onClick={toggleUnderlineSelection}
               className={cn(
-                'flex size-7 items-center justify-center rounded-md border text-xs transition-colors',
+                'flex size-8 items-center justify-center rounded-lg border text-xs transition-colors',
                 activeStyle.underline
                   ? 'border-[var(--brand)]/40 bg-[var(--brand)]/12 text-[var(--brand)]'
                   : 'border-border bg-background text-muted-foreground hover:bg-accent/50 hover:text-foreground',
@@ -544,7 +544,7 @@ export function TextToolbar() {
               onMouseDown={keepFocus}
               onClick={toggleDotSelection}
               className={cn(
-                'flex size-7 items-center justify-center rounded-md border text-xs transition-colors',
+                'flex size-8 items-center justify-center rounded-lg border text-xs transition-colors',
                 activeStyle.dot
                   ? 'border-[var(--brand)]/40 bg-[var(--brand)]/12 text-[var(--brand)]'
                   : 'border-border bg-background text-muted-foreground hover:bg-accent/50 hover:text-foreground',
@@ -556,7 +556,7 @@ export function TextToolbar() {
         </div>
       </SettingRow>
       <SettingRow>
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex min-h-8 items-center justify-between gap-2">
           <ControlLabel label="Text color" />
           <div
             role="group"
@@ -567,12 +567,13 @@ export function TextToolbar() {
               value={activeStyle.color}
               onKeepFocus={keepFocus}
               onSelect={(color) => setColorSelection(color)}
+              buttonClassName="size-6"
             />
           </div>
         </div>
       </SettingRow>
       <SettingRow>
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex min-h-8 items-center justify-between gap-2">
           <ControlLabel label="Highlight" />
           <div
             role="group"
@@ -583,6 +584,7 @@ export function TextToolbar() {
               value={activeStyle.highlight}
               onKeepFocus={keepFocus}
               onSelect={(color) => setHighlightSelection(color)}
+              buttonClassName="size-6"
             />
           </div>
         </div>

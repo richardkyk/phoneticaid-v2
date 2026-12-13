@@ -17,7 +17,7 @@ import {
   TEXT_COLORS,
 } from '@/lib/text-style'
 import { AppHeader } from '@/components/app-header'
-import { TextToolbar } from '@/components/toolbar'
+import { LayoutToolbar, PinyinToolbar, TextToolbar } from '@/components/toolbar'
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children?: React.ReactNode }) =>
@@ -320,5 +320,76 @@ describe('formatting UI controls', () => {
     expect(purpleHighlight.querySelector('svg')).not.toBeNull()
     expect(noHighlightSwatch.getAttribute('aria-pressed')).toBe('false')
     expect(useCursorStore.getState().getSelection()?.end.index).toBe(2)
+  })
+
+  it('uses consistent 52px setting rows and 32px control rows across Text, Pinyin, and Layout sections', () => {
+    act(() => {
+      root.render(
+        createElement(
+          'div',
+          null,
+          createElement(TextToolbar),
+          createElement(PinyinToolbar),
+          createElement(LayoutToolbar),
+        ),
+      )
+    })
+
+    const rows = Array.from(container.querySelectorAll('div.px-3\\.5.py-2\\.5'))
+    expect(rows.length).toBeGreaterThanOrEqual(14)
+    for (const row of rows) {
+      expect(row.className).toContain('min-h-[52px]')
+      expect(row.className).toContain('flex-col')
+      expect(row.className).toContain('justify-center')
+    }
+
+    for (const label of ['Bold', 'Underline', 'Emphasis dot']) {
+      const btn = container.querySelector(
+        `button[aria-label="${label}"]`,
+      ) as HTMLButtonElement
+      expect(btn.className).toContain('size-8')
+      expect(btn.className).toContain('rounded-lg')
+      expect(btn.className).not.toContain('size-7')
+    }
+
+    const formatRow = container
+      .querySelector('button[aria-label="Bold"]')!
+      .closest('div.justify-between')!
+    const colorRow = container
+      .querySelector('[role="group"][aria-label="Text color"]')!
+      .closest('div.justify-between')!
+    const highlightRow = container
+      .querySelector('[role="group"][aria-label="Highlight"]')!
+      .closest('div.justify-between')!
+    const wordGroupsRow = container
+      .querySelector('#word-groups')!
+      .closest('div.justify-between')!
+    const dictionaryRow = container
+      .querySelector('#dictionary')!
+      .closest('div.justify-between')!
+
+    for (const row of [
+      formatRow,
+      colorRow,
+      highlightRow,
+      wordGroupsRow,
+      dictionaryRow,
+    ]) {
+      expect(row.className).toContain('min-h-8')
+      expect(row.className).not.toContain('min-h-7')
+    }
+
+    const colorSwatches = container.querySelectorAll(
+      '[role="group"][aria-label="Text color"] button',
+    )
+    const highlightSwatches = container.querySelectorAll(
+      '[role="group"][aria-label="Highlight"] button',
+    )
+    expect(colorSwatches).toHaveLength(6)
+    expect(highlightSwatches).toHaveLength(6)
+    for (const swatch of [...colorSwatches, ...highlightSwatches]) {
+      expect(swatch.className).toContain('size-6')
+      expect(swatch.className).not.toContain('size-5')
+    }
   })
 })

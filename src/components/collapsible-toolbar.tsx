@@ -52,7 +52,7 @@ export function SettingRow({
   return (
     <div
       className={cn(
-        'border-b border-border/60 px-3.5 py-2.5 last:border-b-0',
+        'flex min-h-[52px] flex-col justify-center border-b border-border/60 px-3.5 py-2.5 last:border-b-0',
         className,
       )}
     >
