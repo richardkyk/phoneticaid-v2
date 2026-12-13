@@ -12,12 +12,13 @@ import type {
   TranscribeStage,
 } from './types'
 import {
-  fetchYouTubeOEmbedTitle,
   jsonError,
   parseIncomingRequest,
+  probeYouTubeOEmbed,
   runAudioPipeline,
   runYouTubePipeline,
 } from './worker'
+import type { YouTubeOEmbedProbe } from './worker'
 
 const AUDIO_CHUNK_BYTES = 1024 * 1024
 const JOB_TTL_MS = 24 * 60 * 60 * 1000
@@ -54,11 +55,11 @@ function jsonResponse(body: unknown, status: number): Response {
   })
 }
 
-async function fetchOEmbedTitleQuick(url: string): Promise<string | null> {
+async function probeOEmbedQuick(url: string): Promise<YouTubeOEmbedProbe> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), OEMBED_TIMEOUT_MS)
   try {
-    return await fetchYouTubeOEmbedTitle(url, controller.signal)
+    return await probeYouTubeOEmbed(url, controller.signal)
   } finally {
     clearTimeout(timer)
   }
@@ -407,8 +408,15 @@ export async function handleTranscribeJobs(
   const stub = cfEnv.TRANSCRIBE_JOB.get(cfEnv.TRANSCRIBE_JOB.idFromName(jobId))
 
   if (parsed.kind === 'youtube') {
+    const oembed = await probeOEmbedQuick(parsed.url)
+    if (oembed.status === 'not-found') {
+      return jsonError(
+        'That YouTube video could not be found or is private. Check the link and try again.',
+        400,
+      )
+    }
     const initialTitle =
-      (await fetchOEmbedTitleQuick(parsed.url)) || 'YouTube Transcript'
+      (oembed.status === 'ok' ? oembed.title : null) || 'YouTube Transcript'
     const snapshot = await stub.start(jobId, {
       kind: 'youtube',
       videoId: parsed.videoId,

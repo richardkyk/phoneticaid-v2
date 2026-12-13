@@ -295,23 +295,41 @@ async function fetchInnertubePlayer(
   return (await res.json()) as InnertubePlayerResponse
 }
 
-export async function fetchYouTubeOEmbedTitle(
+export type YouTubeOEmbedProbe =
+  | { status: 'ok'; title: string | null }
+  | { status: 'not-found' }
+  | { status: 'unknown' }
+
+export async function probeYouTubeOEmbed(
   url: string,
   signal?: AbortSignal,
-): Promise<string | null> {
+): Promise<YouTubeOEmbedProbe> {
   try {
     const res = await fetch(
       `https://www.youtube.com/oembed?url=${encodeURIComponent(url)}&format=json`,
       { signal },
     )
-    if (!res.ok) return null
+    if (res.status === 400 || res.status === 401 || res.status === 404) {
+      return { status: 'not-found' }
+    }
+    if (!res.ok) return { status: 'unknown' }
     const data = (await res.json()) as { title?: unknown }
-    return typeof data.title === 'string' && data.title.trim()
-      ? data.title.trim()
-      : null
+    const title =
+      typeof data.title === 'string' && data.title.trim()
+        ? data.title.trim()
+        : null
+    return { status: 'ok', title }
   } catch {
-    return null
+    return { status: 'unknown' }
   }
+}
+
+export async function fetchYouTubeOEmbedTitle(
+  url: string,
+  signal?: AbortSignal,
+): Promise<string | null> {
+  const probe = await probeYouTubeOEmbed(url, signal)
+  return probe.status === 'ok' ? probe.title : null
 }
 
 async function fetchCaptionSegments(

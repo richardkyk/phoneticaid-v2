@@ -158,12 +158,12 @@ export function EditTagsDialog({ project, onOpenChange }: EditTagsDialogProps) {
               </span>
             </div>
 
-            {draftTags.length > 0 ? (
-              <div className="flex flex-wrap gap-1.5">
-                {draftTags.map((tag) => (
+            <div className="flex min-h-7 flex-wrap items-center gap-1.5">
+              {draftTags.length > 0 ? (
+                draftTags.map((tag) => (
                   <span
                     key={tag}
-                    className="inline-flex items-center gap-1 rounded-full border border-input bg-accent/60 py-0.5 pr-1 pl-2.5 text-xs text-foreground"
+                    className="inline-flex h-7 items-center gap-1 rounded-full border border-input bg-accent/60 pr-1 pl-2.5 text-xs text-foreground"
                   >
                     <span>{tag}</span>
                     <button
@@ -175,11 +175,11 @@ export function EditTagsDialog({ project, onOpenChange }: EditTagsDialogProps) {
                       <XIcon className="size-3" />
                     </button>
                   </span>
-                ))}
-              </div>
-            ) : (
-              <p className="text-xs text-muted-foreground">No tags yet</p>
-            )}
+                ))
+              ) : (
+                <p className="text-xs text-muted-foreground">No tags yet</p>
+              )}
+            </div>
           </div>
 
           <div className="flex items-center gap-2">
@@ -222,13 +222,17 @@ export function EditTagsDialog({ project, onOpenChange }: EditTagsDialogProps) {
                       disabled={disabled}
                       onClick={() => toggleSuggestion(tag)}
                       className={cn(
-                        'inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs transition-colors disabled:opacity-40',
+                        'inline-flex h-6 items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors disabled:opacity-40',
                         selected
-                          ? 'border-[var(--brand)] bg-accent font-medium text-foreground'
+                          ? 'border-[var(--brand)] bg-accent text-foreground'
                           : 'border-input bg-background text-muted-foreground hover:text-foreground',
                       )}
                     >
-                      {selected && <CheckIcon className="size-3" />}
+                      {selected ? (
+                        <CheckIcon className="size-3 shrink-0 text-[var(--brand)]" />
+                      ) : (
+                        <PlusIcon className="size-3 shrink-0 opacity-60" />
+                      )}
                       <span>{tag}</span>
                     </button>
                   )
