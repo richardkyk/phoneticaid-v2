@@ -10,7 +10,12 @@ import {
 import { normalisePosition, Position } from '../layout'
 import { toDisplayScript } from '../script'
 import { mergeStyle, normalizeStyle } from '../text-style'
-import type { TextColor, TextStyle, TextStylePatch } from '../text-style'
+import type {
+  HighlightColor,
+  TextColor,
+  TextStyle,
+  TextStylePatch,
+} from '../text-style'
 import { currentLayout, useCursorStore, useSelection } from './cursor-store'
 import { useDocumentStore } from './document-store'
 import { useHistoryStore } from './history-store'
@@ -51,7 +56,10 @@ function commit(
 
 export interface ActiveTextStyle {
   bold: boolean
+  underline: boolean
+  dot: boolean
   color: TextColor | null | 'mixed'
+  highlight: HighlightColor | null | 'mixed'
 }
 
 export function getActiveTextStyle(
@@ -61,12 +69,15 @@ export function getActiveTextStyle(
   pendingStyle: TextStyle | null,
 ): ActiveTextStyle {
   if (selection && selection.start.index < selection.end.index) {
-    const { allBold, commonColor } = getRangeStyleState(
-      pt,
-      selection.start.index,
-      selection.end.index,
-    )
-    return { bold: allBold, color: commonColor }
+    const { allBold, allUnderline, allDot, commonColor, commonHighlight } =
+      getRangeStyleState(pt, selection.start.index, selection.end.index)
+    return {
+      bold: allBold,
+      underline: allUnderline,
+      dot: allDot,
+      color: commonColor,
+      highlight: commonHighlight,
+    }
   }
   const style =
     pendingStyle !== null
@@ -74,7 +85,10 @@ export function getActiveTextStyle(
       : styleAt(pt, cursorIndex)
   return {
     bold: Boolean(style?.bold),
+    underline: Boolean(style?.underline),
+    dot: Boolean(style?.dot),
     color: style?.color ?? null,
+    highlight: style?.highlight ?? null,
   }
 }
 
@@ -182,7 +196,7 @@ export function formatSelection(patch: TextStylePatch) {
   cursor.setPendingStyle(mergeStyle(current, patch) ?? {})
 }
 
-export function toggleBoldSelection() {
+function toggleFlagSelection(flag: 'bold' | 'underline' | 'dot') {
   const project = useProjectsStore.getState().getActiveProject()
   if (!project.id) return
   const cursor = useCursorStore.getState()
@@ -193,11 +207,27 @@ export function toggleBoldSelection() {
     pos.index,
     cursor.pendingStyle,
   )
-  formatSelection({ bold: !active.bold })
+  formatSelection({ [flag]: !active[flag] })
+}
+
+export function toggleBoldSelection() {
+  toggleFlagSelection('bold')
+}
+
+export function toggleUnderlineSelection() {
+  toggleFlagSelection('underline')
+}
+
+export function toggleDotSelection() {
+  toggleFlagSelection('dot')
 }
 
 export function setColorSelection(color: TextColor | null) {
   formatSelection({ color })
+}
+
+export function setHighlightSelection(color: HighlightColor | null) {
+  formatSelection({ highlight: color })
 }
 
 export function deleteAtCursor(length: number) {

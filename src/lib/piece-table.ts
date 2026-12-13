@@ -1,5 +1,6 @@
 import { mergeStyle, normalizeStyle, sameStyle } from './text-style'
 import type {
+  HighlightColor,
   StyleRun,
   TextColor,
   TextStyle,
@@ -224,34 +225,62 @@ export function getRangeStyleState(
   pt: PieceTable,
   start: number,
   end: number,
-): { allBold: boolean; commonColor: TextColor | null | 'mixed' } {
+): {
+  allBold: boolean
+  allUnderline: boolean
+  allDot: boolean
+  commonColor: TextColor | null | 'mixed'
+  commonHighlight: HighlightColor | null | 'mixed'
+} {
   if (end < start) [start, end] = [end, start]
   const length = textLength(pt)
   start = Math.max(0, Math.min(start, length))
   end = Math.max(0, Math.min(end, length))
-  if (start === end) return { allBold: false, commonColor: null }
+  if (start === end) {
+    return {
+      allBold: false,
+      allUnderline: false,
+      allDot: false,
+      commonColor: null,
+      commonHighlight: null,
+    }
+  }
 
   let sawAny = false
   let allBold = true
+  let allUnderline = true
+  let allDot = true
   let commonColor: TextColor | null | 'mixed' = null
+  let commonHighlight: HighlightColor | null | 'mixed' = null
   let pieceStart = 0
   for (const piece of pt.pieces) {
     const pieceEnd = pieceStart + piece.length
     if (pieceEnd > start && pieceStart < end) {
       const style = normalizeStyle(piece.style)
       if (!style?.bold) allBold = false
+      if (!style?.underline) allUnderline = false
+      if (!style?.dot) allDot = false
       const color = style?.color ?? null
+      const highlight = style?.highlight ?? null
       if (!sawAny) {
         commonColor = color
+        commonHighlight = highlight
         sawAny = true
-      } else if (commonColor !== color) {
-        commonColor = 'mixed'
+      } else {
+        if (commonColor !== color) commonColor = 'mixed'
+        if (commonHighlight !== highlight) commonHighlight = 'mixed'
       }
     }
     if (pieceEnd >= end) break
     pieceStart = pieceEnd
   }
-  return { allBold: sawAny && allBold, commonColor }
+  return {
+    allBold: sawAny && allBold,
+    allUnderline: sawAny && allUnderline,
+    allDot: sawAny && allDot,
+    commonColor,
+    commonHighlight,
+  }
 }
 
 export function extractStyleRuns(pt: PieceTable): StyleRun[] {

@@ -204,6 +204,56 @@ export const spanRect = (
     doc.fontSize,
   )
 
+// underline along slots startSlot..endSlot (inclusive). In horizontal modes it
+// sits at the bottom edge of the character box; in vertical modes it runs along
+// the side opposite the pinyin so it never crosses pinyin.
+export const underlineRect = (
+  doc: GeometrySettings,
+  line: number,
+  startSlot: number,
+  endSlot: number,
+): Rect => {
+  const thickness = Math.max(doc.fontSize * 0.065, 0.35)
+  const baseAcross = charAcross(doc, line)
+  const across = isVertical(doc.writingMode)
+    ? pinyinFirst(doc)
+      ? baseAcross + doc.fontSize - thickness
+      : baseAcross
+    : baseAcross + doc.fontSize - thickness
+  return toPhysical(
+    doc,
+    startSlot * charAdvance(doc),
+    across,
+    (endSlot - startSlot) * charAdvance(doc) + doc.fontSize,
+    thickness,
+  )
+}
+
+// emphasis dot (着重号) centered on a character slot. In horizontal modes it
+// sits below the Hanzi; in vertical modes it sits on the side opposite pinyin.
+export const emphasisDotRect = (
+  doc: GeometrySettings,
+  line: number,
+  slot: number,
+): Rect => {
+  const size = Math.max(doc.fontSize * 0.12, 0.9)
+  const baseAcross = charAcross(doc, line)
+  const across = isVertical(doc.writingMode)
+    ? pinyinFirst(doc)
+      ? baseAcross + doc.fontSize + size * 0.15
+      : baseAcross - size * 1.15
+    : doc.pinyinPosition === 'bottom'
+      ? baseAcross + doc.fontSize - size * 0.65
+      : baseAcross + doc.fontSize + size * 0.15
+  return toPhysical(
+    doc,
+    slot * charAdvance(doc) + (doc.fontSize - size) / 2,
+    across,
+    size,
+    size,
+  )
+}
+
 // The caret position under a point on the page. `line` is relative to the
 // page and not clamped, `slot` is clamped to 0..columns and rounds to the
 // nearest side of the character under the point.

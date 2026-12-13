@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest'
 import {
   caretRect,
   charRect,
+  emphasisDotRect,
   hitTest,
   keyToCaretMove,
   linesPerPage,
   pinyinRect,
+  underlineRect,
   writingModes,
 } from '@/lib/geometry'
 import type { GeometrySettings, Rect, WritingMode } from '@/lib/geometry'
@@ -169,4 +171,75 @@ describe('keyToCaretMove', () => {
     expect(keyToCaretMove('vertical-lr', 'Home')).toBe('lineStart')
     expect(keyToCaretMove('horizontal-ltr', 'a')).toBeNull()
   })
+})
+
+describe('underlineRect and emphasisDotRect', () => {
+  it.each(['horizontal-ltr', 'horizontal-rtl'] as const)(
+    '%s places underline at bottom of charRect and dot centered below Hanzi without crossing pinyin',
+    (writingMode) => {
+      for (const pinyinPosition of ['bottom', 'top'] as const) {
+        const d = doc({ writingMode, pinyinPosition })
+        const c0 = charRect(d, 0, 1)
+        const c1 = charRect(d, 0, 2)
+        const py0 = pinyinRect(d, 0, 1)
+        const ul = underlineRect(d, 0, 1, 2)
+        const dot = emphasisDotRect(d, 0, 1)
+
+        // underline spans slots 1..2 along x and hugs the bottom edge of charRect
+        expect(ul.x).toBeCloseTo(Math.min(c0.x, c1.x))
+        expect(ul.x + ul.width).toBeCloseTo(
+          Math.max(c0.x + c0.width, c1.x + c1.width),
+        )
+        expect(ul.y + ul.height).toBeCloseTo(c0.y + c0.height)
+        expect(overlaps(ul, py0)).toBe(false)
+
+        // emphasis dot is square and centered horizontally on slot 1
+        expect(dot.width).toBeCloseTo(dot.height)
+        expect(center(dot).x).toBeCloseTo(center(c0).x)
+        if (pinyinPosition === 'top') {
+          expect(dot.y).toBeGreaterThan(c0.y + c0.height)
+          expect(overlaps(dot, ul)).toBe(false)
+          expect(overlaps(dot, py0)).toBe(false)
+        } else {
+          expect(dot.y).toBeLessThan(c0.y + c0.height)
+          expect(dot.y + dot.height).toBeGreaterThan(c0.y + c0.height)
+        }
+      }
+    },
+  )
+
+  it.each(['vertical-rl', 'vertical-lr'] as const)(
+    '%s places underline and emphasis dot on the side opposite pinyin',
+    (writingMode) => {
+      for (const pinyinSide of ['right', 'left'] as const) {
+        const d = doc({ writingMode, pinyinSide })
+        const c0 = charRect(d, 0, 1)
+        const c1 = charRect(d, 0, 2)
+        const py0 = pinyinRect(d, 0, 1)
+        const ul = underlineRect(d, 0, 1, 2)
+        const dot = emphasisDotRect(d, 0, 1)
+
+        // underline spans slots 1..2 vertically and never touches pinyin
+        expect(ul.y).toBeCloseTo(c0.y)
+        expect(ul.y + ul.height).toBeCloseTo(c1.y + c1.height)
+        expect(overlaps(ul, py0)).toBe(false)
+
+        // dot is square, vertically centered on slot 1, never overlaps pinyin or underline
+        expect(dot.width).toBeCloseTo(dot.height)
+        expect(center(dot).y).toBeCloseTo(center(c0).y)
+        expect(overlaps(dot, py0)).toBe(false)
+        expect(overlaps(dot, ul)).toBe(false)
+
+        if (pinyinSide === 'right') {
+          // pinyin is right of char -> underline & dot sit on the left side
+          expect(ul.x).toBeCloseTo(c0.x)
+          expect(dot.x + dot.width).toBeLessThan(c0.x)
+        } else {
+          // pinyin is left of char -> underline & dot sit on the right side
+          expect(ul.x + ul.width).toBeCloseTo(c0.x + c0.width)
+          expect(dot.x).toBeGreaterThan(c0.x + c0.width)
+        }
+      }
+    },
+  )
 })

@@ -12,6 +12,11 @@ import {
   textLength,
 } from '@/lib/piece-table'
 import {
+  HIGHLIGHT_COLOR_META,
+  HIGHLIGHT_COLORS,
+  highlightCssColor,
+  highlightSwatchCssColor,
+  isHighlightColor,
   isTextColor,
   mergeStyle,
   normalizeStyle,
@@ -21,6 +26,7 @@ import {
   TEXT_COLORS,
 } from '@/lib/text-style'
 import type {
+  HighlightColor,
   StyleRun,
   TextColor,
   TextStyle,
@@ -203,7 +209,7 @@ describe('typing on', () => {
 })
 
 describe('text-style helpers', () => {
-  it('validates colors and exposes palette metadata', () => {
+  it('validates colors and highlights and exposes palette metadata', () => {
     for (const color of TEXT_COLORS) {
       expect(isTextColor(color)).toBe(true)
       expect(styleCssColor(color)).toBe(`var(${TEXT_COLOR_META[color].cssVar})`)
@@ -212,36 +218,97 @@ describe('text-style helpers', () => {
     expect(isTextColor('orange')).toBe(false)
     expect(isTextColor(null)).toBe(false)
     expect(isTextColor(123)).toBe(false)
+
+    for (const color of HIGHLIGHT_COLORS) {
+      expect(isHighlightColor(color)).toBe(true)
+      expect(highlightCssColor(color)).toBe(
+        `var(${HIGHLIGHT_COLOR_META[color].cssVar})`,
+      )
+      expect(highlightSwatchCssColor(color)).toBe(
+        `var(${HIGHLIGHT_COLOR_META[color].swatchCssVar})`,
+      )
+      expect(HIGHLIGHT_COLOR_META[color].printRgba).toMatch(/^rgba\(/)
+    }
+    expect(isHighlightColor('amber')).toBe(false)
+    expect(isHighlightColor(null)).toBe(false)
+    expect(isHighlightColor(42)).toBe(false)
   })
 
-  it('normalizes, compares, and merges styles', () => {
+  it('normalizes, compares, and merges styles across all five fields', () => {
     expect(normalizeStyle(undefined)).toBeUndefined()
     expect(normalizeStyle(null)).toBeUndefined()
     expect(normalizeStyle({})).toBeUndefined()
-    expect(normalizeStyle({ bold: false })).toBeUndefined()
+    expect(
+      normalizeStyle({ bold: false, underline: false, dot: false }),
+    ).toBeUndefined()
     expect(normalizeStyle({ bold: true })).toEqual({ bold: true })
-    expect(normalizeStyle({ color: 'red' })).toEqual({ color: 'red' })
-    expect(normalizeStyle({ bold: true, color: 'blue' })).toEqual({
+    expect(normalizeStyle({ underline: true, dot: true })).toEqual({
+      underline: true,
+      dot: true,
+    })
+    expect(normalizeStyle({ color: 'red', highlight: 'yellow' })).toEqual({
+      color: 'red',
+      highlight: 'yellow',
+    })
+    expect(
+      normalizeStyle({
+        bold: true,
+        underline: true,
+        dot: true,
+        color: 'blue',
+        highlight: 'green',
+      }),
+    ).toEqual({
       bold: true,
+      underline: true,
+      dot: true,
       color: 'blue',
+      highlight: 'green',
     })
 
     expect(sameStyle(undefined, {})).toBe(true)
     expect(sameStyle({ bold: true }, { bold: true })).toBe(true)
     expect(sameStyle({ bold: true }, { bold: true, color: 'red' })).toBe(false)
+    expect(sameStyle({ underline: true }, { underline: true, dot: true })).toBe(
+      false,
+    )
+    expect(sameStyle({ highlight: 'yellow' }, { highlight: 'blue' })).toBe(
+      false,
+    )
 
-    expect(mergeStyle(undefined, { bold: true })).toEqual({ bold: true })
-    expect(mergeStyle({ bold: true }, { color: 'green' })).toEqual({
+    expect(mergeStyle(undefined, { bold: true, underline: true })).toEqual({
       bold: true,
-      color: 'green',
+      underline: true,
     })
-    expect(mergeStyle({ bold: true, color: 'green' }, { bold: false })).toEqual(
-      { color: 'green' },
-    )
-    expect(mergeStyle({ bold: true, color: 'green' }, { color: null })).toEqual(
-      { bold: true },
-    )
-    expect(mergeStyle({ color: 'green' }, { color: null })).toBeUndefined()
+    expect(
+      mergeStyle(
+        { bold: true },
+        { dot: true, color: 'green', highlight: 'yellow' },
+      ),
+    ).toEqual({
+      bold: true,
+      dot: true,
+      color: 'green',
+      highlight: 'yellow',
+    })
+    expect(
+      mergeStyle(
+        {
+          bold: true,
+          underline: true,
+          dot: true,
+          color: 'green',
+          highlight: 'yellow',
+        },
+        {
+          bold: false,
+          underline: false,
+          dot: false,
+          color: null,
+          highlight: null,
+        },
+      ),
+    ).toBeUndefined()
   })
 })
 
@@ -307,30 +374,60 @@ describe('inline styles in piece table', () => {
 
   it('reports accurate range style states', () => {
     const pt = createPieceTable('abcdef', [
-      { start: 0, end: 2, bold: true, color: 'red' },
-      { start: 2, end: 4, bold: true, color: 'blue' },
-      { start: 4, end: 6, color: 'blue' },
+      {
+        start: 0,
+        end: 2,
+        bold: true,
+        underline: true,
+        dot: true,
+        color: 'red',
+        highlight: 'yellow',
+      },
+      {
+        start: 2,
+        end: 4,
+        bold: true,
+        underline: true,
+        color: 'blue',
+        highlight: 'yellow',
+      },
+      { start: 4, end: 6, dot: true, color: 'blue', highlight: 'green' },
     ])
 
     expect(getRangeStyleState(pt, 0, 0)).toEqual({
       allBold: false,
+      allUnderline: false,
+      allDot: false,
       commonColor: null,
+      commonHighlight: null,
     })
     expect(getRangeStyleState(pt, 0, 2)).toEqual({
       allBold: true,
+      allUnderline: true,
+      allDot: true,
       commonColor: 'red',
+      commonHighlight: 'yellow',
     })
     expect(getRangeStyleState(pt, 0, 4)).toEqual({
       allBold: true,
+      allUnderline: true,
+      allDot: false,
       commonColor: 'mixed',
+      commonHighlight: 'yellow',
     })
     expect(getRangeStyleState(pt, 2, 6)).toEqual({
       allBold: false,
+      allUnderline: false,
+      allDot: false,
       commonColor: 'blue',
+      commonHighlight: 'mixed',
     })
     expect(getRangeStyleState(pt, 4, 6)).toEqual({
       allBold: false,
+      allUnderline: false,
+      allDot: true,
       commonColor: 'blue',
+      commonHighlight: 'green',
     })
   })
 
@@ -405,6 +502,8 @@ describe('inline styles in piece table', () => {
 
       const pickColor = (): TextColor =>
         TEXT_COLORS[Math.floor(random() * TEXT_COLORS.length)]
+      const pickHighlight = (): HighlightColor =>
+        HIGHLIGHT_COLORS[Math.floor(random() * HIGHLIGHT_COLORS.length)]
 
       for (let step = 0; step < 300; step++) {
         const op = random()
@@ -420,7 +519,10 @@ describe('inline styles in piece table', () => {
                 ? null
                 : {
                     bold: random() < 0.5 ? true : undefined,
+                    underline: random() < 0.5 ? true : undefined,
+                    dot: random() < 0.5 ? true : undefined,
                     color: random() < 0.5 ? pickColor() : undefined,
+                    highlight: random() < 0.5 ? pickHighlight() : undefined,
                   }
           const expectedStyle =
             styleArg === undefined
@@ -444,8 +546,13 @@ describe('inline styles in piece table', () => {
         } else {
           const b = Math.floor(random() * (model.length + 1))
           const patch: TextStylePatch = {}
-          if (random() < 0.6) patch.bold = random() < 0.5
-          if (random() < 0.6) patch.color = random() < 0.3 ? null : pickColor()
+          if (random() < 0.5) patch.bold = random() < 0.5
+          if (random() < 0.5) patch.underline = random() < 0.5
+          if (random() < 0.5) patch.dot = random() < 0.5
+          if (random() < 0.5) patch.color = random() < 0.3 ? null : pickColor()
+          if (random() < 0.5) {
+            patch.highlight = random() < 0.3 ? null : pickHighlight()
+          }
           const [s, e] = a < b ? [a, b] : [b, a]
           let expectedChanged = false
           for (let i = s; i < e; i++) {

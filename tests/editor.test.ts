@@ -14,7 +14,10 @@ import {
   getActiveTextStyle,
   insertAtCursor,
   setColorSelection,
+  setHighlightSelection,
   toggleBoldSelection,
+  toggleDotSelection,
+  toggleUnderlineSelection,
 } from '@/lib/stores/piece-table-store'
 import { useProjectsStore } from '@/lib/stores/projects-store'
 import { Grid } from '@/components/grid'
@@ -504,6 +507,45 @@ describe('inline text formatting', () => {
     expect(styles()).toEqual([])
   })
 
+  it('toggles underline, emphasis dot, and highlight on selection with undo/redo and mixed state', () => {
+    load('你好世界', 10)
+    select([0, 0], [0, 2])
+
+    toggleUnderlineSelection()
+    toggleDotSelection()
+    setHighlightSelection('yellow')
+    expect(styles()).toEqual([
+      { start: 0, end: 2, underline: true, dot: true, highlight: 'yellow' },
+    ])
+
+    // mixed highlight and partial underline/dot across wider selection
+    select([0, 0], [0, 4])
+    const pt = useProjectsStore.getState().getActiveProject().pt
+    expect(
+      getActiveTextStyle(pt, cursor().getSelection(), cursor().index, null),
+    ).toEqual({
+      bold: false,
+      underline: false,
+      dot: false,
+      color: null,
+      highlight: 'mixed',
+    })
+
+    // applying underline/dot to mixed selection enables for all, clearing highlight removes it
+    toggleUnderlineSelection()
+    setHighlightSelection(null)
+    expect(styles()).toEqual([
+      { start: 0, end: 2, underline: true, dot: true },
+      { start: 2, end: 4, underline: true },
+    ])
+
+    history().undo()
+    expect(styles()).toEqual([
+      { start: 0, end: 2, underline: true, dot: true, highlight: 'yellow' },
+      { start: 2, end: 4, underline: true },
+    ])
+  })
+
   it('handles pendingStyle at caret, virtual padding, and cursor movement reset', () => {
     load('你好', 10)
     click(0, 2)
@@ -516,7 +558,13 @@ describe('inline text formatting', () => {
       cursor().index,
       cursor().pendingStyle,
     )
-    expect(active).toEqual({ bold: true, color: 'blue' })
+    expect(active).toEqual({
+      bold: true,
+      underline: false,
+      dot: false,
+      color: 'blue',
+      highlight: null,
+    })
 
     type('世')
     expect(text()).toBe('你好世')
@@ -578,7 +626,13 @@ describe('inline text formatting', () => {
     const pt = useProjectsStore.getState().getActiveProject().pt
     expect(
       getActiveTextStyle(pt, cursor().getSelection(), cursor().index, null),
-    ).toEqual({ bold: false, color: 'mixed' })
+    ).toEqual({
+      bold: false,
+      underline: false,
+      dot: false,
+      color: 'mixed',
+      highlight: null,
+    })
 
     // bold on mixed bold selection applies bold to all
     select([0, 0], [0, 2])

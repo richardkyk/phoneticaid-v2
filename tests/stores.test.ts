@@ -185,7 +185,17 @@ describe('applySynced', () => {
         data: {
           title: 'Styled',
           text: '你好世界',
-          styles: [{ start: 0, end: 2, bold: true, color: 'blue' }],
+          styles: [
+            {
+              start: 0,
+              end: 2,
+              bold: true,
+              underline: true,
+              dot: true,
+              color: 'blue',
+              highlight: 'yellow',
+            },
+          ],
           doc: {},
         },
       },
@@ -204,7 +214,15 @@ describe('applySynced', () => {
     const styled = projects().projects.find((p) => p.id === 'styled')!
     const plain = projects().projects.find((p) => p.id === 'plain')!
     expect(extractStyleRuns(styled.pt)).toEqual([
-      { start: 0, end: 2, bold: true, color: 'blue' },
+      {
+        start: 0,
+        end: 2,
+        bold: true,
+        underline: true,
+        dot: true,
+        color: 'blue',
+        highlight: 'yellow',
+      },
     ])
     expect(extractStyleRuns(plain.pt)).toEqual([])
   })
