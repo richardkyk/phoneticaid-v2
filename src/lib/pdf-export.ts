@@ -11,6 +11,7 @@ import type { GeometrySettings } from '@/lib/geometry'
 import { paginate, rowHighlightRuns, rowUnderlineRuns } from '@/lib/layout'
 import type { Cell, Layout } from '@/lib/layout'
 import {
+  BOLD_FONT_SCALE,
   HIGHLIGHT_COLOR_META,
   HIGHLIGHT_COLORS,
   TEXT_COLOR_META,
@@ -278,11 +279,11 @@ export function buildPrintHtml(
         .join('')
       const chars = page.chars
         .map((c) => {
-          const spanStyle =
-            (c.bold ? 'font-weight:700;' : '') +
-            (c.color ? `color:${TEXT_COLOR_META[c.color].printHex};` : '')
-          const spanAttr = spanStyle ? ` style="${spanStyle}"` : ''
-          return `<div class="ch" style="left:${c.x}mm;top:${c.y}mm;width:${c.w}mm;height:${c.h}mm"><span${spanAttr}>${escapeHtml(c.text)}</span></div>`
+          const classAttr = c.bold ? ' class="bold"' : ''
+          const styleAttr = c.color
+            ? ` style="color:${TEXT_COLOR_META[c.color].printHex};"`
+            : ''
+          return `<div class="ch" style="left:${c.x}mm;top:${c.y}mm;width:${c.w}mm;height:${c.h}mm"><span${classAttr}${styleAttr}>${escapeHtml(c.text)}</span></div>`
         })
         .join('')
       const underlines = (page.underlines ?? [])
@@ -301,6 +302,10 @@ export function buildPrintHtml(
     })
     .join('')
 
+  const hasBold = payload.pages.some((page) => page.chars.some((c) => c.bold))
+  const boldFontLink = hasBold
+    ? '\n<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@700&family=Noto+Sans+TC:wght@700&display=swap">'
+    : ''
   const verticalCharCss = payload.vertical
     ? 'writing-mode:vertical-rl;text-orientation:upright;'
     : ''
@@ -310,7 +315,7 @@ export function buildPrintHtml(
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<title>${escapeHtml(payload.title)}</title>
+<title>${escapeHtml(payload.title)}</title>${boldFontLink}
 <style>
 @font-face {
   font-family: 'KaiTi2';
@@ -383,6 +388,11 @@ html, body {
   font-size: ${payload.fontSizeMm}mm;
   line-height: 1;
   ${verticalCharCss}
+}
+.ch > span.bold {
+  font-family: 'Noto Sans TC', 'Noto Sans SC', 'Noto Sans CJK TC', 'Noto Sans CJK SC', 'PingFang TC', 'PingFang SC', sans-serif;
+  font-weight: 700;
+  font-size: ${roundMm(payload.fontSizeMm * BOLD_FONT_SCALE)}mm;
 }
 </style>
 </head>

@@ -175,7 +175,7 @@ describe('keyToCaretMove', () => {
 
 describe('underlineRect and emphasisDotRect', () => {
   it.each(['horizontal-ltr', 'horizontal-rtl'] as const)(
-    '%s places underline at bottom of charRect and dot centered below Hanzi without crossing pinyin',
+    '%s straddles underline across bottom of charRect and centers dot below Hanzi',
     (writingMode) => {
       for (const pinyinPosition of ['bottom', 'top'] as const) {
         const d = doc({ writingMode, pinyinPosition })
@@ -185,24 +185,29 @@ describe('underlineRect and emphasisDotRect', () => {
         const ul = underlineRect(d, 0, 1, 2)
         const dot = emphasisDotRect(d, 0, 1)
 
-        // underline spans slots 1..2 along x and hugs the bottom edge of charRect
+        // underline spans slots 1..2 along x, uses refined thin stroke, and straddles bottom edge of charRect
         expect(ul.x).toBeCloseTo(Math.min(c0.x, c1.x))
         expect(ul.x + ul.width).toBeCloseTo(
           Math.max(c0.x + c0.width, c1.x + c1.width),
         )
-        expect(ul.y + ul.height).toBeCloseTo(c0.y + c0.height)
-        expect(overlaps(ul, py0)).toBe(false)
+        expect(ul.height).toBeCloseTo(Math.max(d.fontSize * 0.036, 0.24))
+        expect(center(ul).y).toBeCloseTo(c0.y + c0.height)
 
-        // emphasis dot is square and centered horizontally on slot 1
-        expect(dot.width).toBeCloseTo(dot.height)
+        // emphasis dot is square, uses refined diameter, and is centered horizontally on slot 1
+        expect(dot.width).toBeCloseTo(Math.max(d.fontSize * 0.095, 0.75))
+        expect(dot.height).toBeCloseTo(dot.width)
         expect(center(dot).x).toBeCloseTo(center(c0).x)
+
         if (pinyinPosition === 'top') {
+          expect(overlaps(ul, py0)).toBe(false)
           expect(dot.y).toBeGreaterThan(c0.y + c0.height)
-          expect(overlaps(dot, ul)).toBe(false)
           expect(overlaps(dot, py0)).toBe(false)
         } else {
+          expect(ul.y + ul.height).toBeLessThan(center(py0).y)
           expect(dot.y).toBeLessThan(c0.y + c0.height)
           expect(dot.y + dot.height).toBeGreaterThan(c0.y + c0.height)
+          expect(center(dot).y).toBeGreaterThan(c0.y + c0.height)
+          expect(dot.y + dot.height).toBeLessThan(center(py0).y)
         }
       }
     },
@@ -222,24 +227,31 @@ describe('underlineRect and emphasisDotRect', () => {
         // underline spans slots 1..2 vertically and never touches pinyin
         expect(ul.y).toBeCloseTo(c0.y)
         expect(ul.y + ul.height).toBeCloseTo(c1.y + c1.height)
+        expect(ul.width).toBeCloseTo(Math.max(d.fontSize * 0.036, 0.24))
         expect(overlaps(ul, py0)).toBe(false)
 
-        // dot is square, vertically centered on slot 1, never overlaps pinyin or underline
-        expect(dot.width).toBeCloseTo(dot.height)
+        // dot is square, vertically centered on slot 1, never overlaps pinyin
+        expect(dot.width).toBeCloseTo(Math.max(d.fontSize * 0.095, 0.75))
+        expect(dot.height).toBeCloseTo(dot.width)
         expect(center(dot).y).toBeCloseTo(center(c0).y)
         expect(overlaps(dot, py0)).toBe(false)
-        expect(overlaps(dot, ul)).toBe(false)
 
         if (pinyinSide === 'right') {
           // pinyin is right of char -> underline & dot sit on the left side
-          expect(ul.x).toBeCloseTo(c0.x)
+          expect(center(ul).x).toBeCloseTo(c0.x)
           expect(dot.x + dot.width).toBeLessThan(c0.x)
         } else {
           // pinyin is left of char -> underline & dot sit on the right side
-          expect(ul.x + ul.width).toBeCloseTo(c0.x + c0.width)
+          expect(center(ul).x).toBeCloseTo(c0.x + c0.width)
           expect(dot.x).toBeGreaterThan(c0.x + c0.width)
         }
       }
     },
   )
+
+  it('enforces minimum thickness and dot diameter at small font sizes', () => {
+    const small = doc({ fontSize: 4 })
+    expect(underlineRect(small, 0, 0, 0).height).toBeCloseTo(0.24)
+    expect(emphasisDotRect(small, 0, 0).width).toBeCloseTo(0.75)
+  })
 })

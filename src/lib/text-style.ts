@@ -1,3 +1,5 @@
+export const BOLD_FONT_SCALE = 0.88
+
 export const TEXT_COLORS = ['red', 'blue', 'green', 'amber', 'purple'] as const
 
 export type TextColor = (typeof TEXT_COLORS)[number]

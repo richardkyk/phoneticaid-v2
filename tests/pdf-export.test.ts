@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { createPieceTable } from '@/lib/piece-table'
 import type { PieceTable } from '@/lib/piece-table'
-import { HIGHLIGHT_COLOR_META, TEXT_COLOR_META } from '@/lib/text-style'
+import {
+  BOLD_FONT_SCALE,
+  HIGHLIGHT_COLOR_META,
+  TEXT_COLOR_META,
+} from '@/lib/text-style'
 import { getLayout } from '@/lib/layout'
 import { parseLexicon } from '@/lib/hsk'
 import { getAnalysis } from '@/lib/words'
@@ -239,6 +243,7 @@ describe('buildPrintHtml & escaping', () => {
       "url('https://phoneticaid-v2.richardzxk.workers.dev/fonts/KaiTi2.woff2')",
     )
     expect(html).toContain('writing-mode:vertical-rl;text-orientation:upright;')
+    expect(html).not.toContain('fonts.googleapis.com')
   })
 
   it('escapes all special characters cleanly', () => {
@@ -247,7 +252,7 @@ describe('buildPrintHtml & escaping', () => {
     )
   })
 
-  it('emits inline font-weight and printHex color styles for styled characters', () => {
+  it('emits bold Heiti class, optical scale, font stylesheet link, and printHex color styles', () => {
     const html = buildPrintHtml(
       {
         title: 'Styled',
@@ -280,12 +285,18 @@ describe('buildPrintHtml & escaping', () => {
       'https://example.com',
     )
 
-    expect(html).toContain('<span style="font-weight:700;">你</span>')
+    expect(html).toContain(
+      '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@700&family=Noto+Sans+TC:wght@700&display=swap">',
+    )
+    expect(html).toContain('.ch > span.bold {')
+    expect(html).toContain("'Noto Sans TC', 'Noto Sans SC'")
+    expect(html).toContain(`font-size: ${10 * BOLD_FONT_SCALE}mm;`)
+    expect(html).toContain('<span class="bold">你</span>')
     expect(html).toContain(
       `<span style="color:${TEXT_COLOR_META.green.printHex};">好</span>`,
     )
     expect(html).toContain(
-      `<span style="font-weight:700;color:${TEXT_COLOR_META.purple.printHex};">世</span>`,
+      `<span class="bold" style="color:${TEXT_COLOR_META.purple.printHex};">世</span>`,
     )
     expect(html).toContain('<span>界</span>')
   })

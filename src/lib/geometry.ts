@@ -205,7 +205,7 @@ export const spanRect = (
   )
 
 // underline along slots startSlot..endSlot (inclusive). In horizontal modes it
-// sits at the bottom edge of the character box; in vertical modes it runs along
+// straddles the bottom edge of the character box; in vertical modes it straddles
 // the side opposite the pinyin so it never crosses pinyin.
 export const underlineRect = (
   doc: GeometrySettings,
@@ -213,13 +213,12 @@ export const underlineRect = (
   startSlot: number,
   endSlot: number,
 ): Rect => {
-  const thickness = Math.max(doc.fontSize * 0.065, 0.35)
+  const thickness = Math.max(doc.fontSize * 0.036, 0.24)
   const baseAcross = charAcross(doc, line)
-  const across = isVertical(doc.writingMode)
-    ? pinyinFirst(doc)
-      ? baseAcross + doc.fontSize - thickness
-      : baseAcross
-    : baseAcross + doc.fontSize - thickness
+  const across =
+    isVertical(doc.writingMode) && !pinyinFirst(doc)
+      ? baseAcross - thickness * 0.5
+      : baseAcross + doc.fontSize - thickness * 0.5
   return toPhysical(
     doc,
     startSlot * charAdvance(doc),
@@ -236,14 +235,14 @@ export const emphasisDotRect = (
   line: number,
   slot: number,
 ): Rect => {
-  const size = Math.max(doc.fontSize * 0.12, 0.9)
+  const size = Math.max(doc.fontSize * 0.095, 0.75)
   const baseAcross = charAcross(doc, line)
   const across = isVertical(doc.writingMode)
     ? pinyinFirst(doc)
       ? baseAcross + doc.fontSize + size * 0.15
       : baseAcross - size * 1.15
     : doc.pinyinPosition === 'bottom'
-      ? baseAcross + doc.fontSize - size * 0.65
+      ? baseAcross + doc.fontSize - size * 0.45
       : baseAcross + doc.fontSize + size * 0.15
   return toPhysical(
     doc,

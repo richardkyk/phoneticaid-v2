@@ -23,6 +23,7 @@ import { useProjectsStore } from '@/lib/stores/projects-store'
 import { Grid, TextDecorations, TextHighlights } from '@/components/grid'
 import { handleEditorKeyDown } from '@/components/hidden-input'
 import { getAnalysis } from '@/lib/words'
+import { BOLD_FONT_SCALE } from '@/lib/text-style'
 
 const cursor = () => useCursorStore.getState()
 const history = () => useHistoryStore.getState()
@@ -755,19 +756,28 @@ describe('inline text formatting', () => {
       const cell3 = container.querySelector(
         '[data-index="3"] > span',
       ) as HTMLElement
+      expect(cell0.className).toBe('font-chinese-bold')
       expect(cell0.dataset.bold).toBe('')
       expect(cell0.dataset.color).toBe('red')
       expect(cell0.dataset.underline).toBe('')
       expect(cell0.dataset.dot).toBeUndefined()
       expect(cell0.dataset.highlight).toBe('yellow')
       expect(cell0.style.fontWeight).toBe('700')
+      expect(cell0.style.fontSize).toBe(
+        `${doc.fontSize * BOLD_FONT_SCALE * doc.mmY}px`,
+      )
       expect(cell0.style.color).toBe('var(--text-color-red)')
 
+      expect(cell1.className).toBe('font-chinese-bold')
       expect(cell1.dataset.dot).toBe('')
+      expect(cell2.className).toBe('font-chinese')
       expect(cell2.dataset.underline).toBe('')
       expect(cell2.dataset.dot).toBe('')
       expect(cell2.dataset.highlight).toBeUndefined()
 
+      expect(cell3.className).toBe('font-chinese')
+      expect(cell3.style.fontSize).toBe(`${doc.fontSize * doc.mmY}px`)
+      expect(cell3.style.fontWeight).toBe('')
       expect(cell3.dataset.bold).toBeUndefined()
       expect(cell3.dataset.underline).toBeUndefined()
       expect(cell3.dataset.dot).toBeUndefined()
