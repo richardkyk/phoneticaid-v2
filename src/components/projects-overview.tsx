@@ -299,8 +299,11 @@ function ProjectCard({
   const isImportFailed = importJob?.status === 'failed'
   const stageLabel = importJob?.stageDetail || 'Transcribing...'
   const tags = project.tags ?? []
-  const visibleTags = tags.slice(0, 3)
-  const extraTagCount = tags.length - visibleTags.length
+  const primaryTag =
+    (selectedTag
+      ? tags.find((t) => t.toLowerCase() === selectedTag.toLowerCase())
+      : undefined) ?? tags[0]
+  const extraTagCount = tags.length > 1 ? tags.length - 1 : 0
 
   const toggleArchive = () => {
     const nextArchived = !project.archived
@@ -360,7 +363,7 @@ function ProjectCard({
         </div>
       </Link>
       <div className="border-t px-3 py-2">
-        <div className="flex items-start justify-between gap-2">
+        <div className="flex items-center justify-between gap-2">
           <Link
             to="/projects/$projectId"
             params={{ projectId: project.id }}
@@ -368,29 +371,13 @@ function ProjectCard({
             className="min-w-0 flex-1"
           >
             <div className="truncate text-sm font-medium">{project.title}</div>
-            {isImporting ? (
-              <div className="truncate text-xs text-muted-foreground">
-                {stageLabel}
-              </div>
-            ) : isImportFailed ? (
-              <div
-                className="truncate text-xs text-destructive"
-                title={importJob.error}
-              >
-                {importJob.error || 'Import failed'}
-              </div>
-            ) : (
-              <div className="text-xs text-muted-foreground">
-                Edited {timeAgo(project.lastUpdated)}
-              </div>
-            )}
           </Link>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
                 variant="ghost"
                 size="icon-sm"
-                className="-mr-1 shrink-0"
+                className="-my-1 -mr-1 shrink-0"
                 title="More"
               >
                 <MoreHorizontal />
@@ -436,42 +423,58 @@ function ProjectCard({
           </DropdownMenu>
         </div>
 
-        {visibleTags.length > 0 && (
-          <div className="mt-2 flex flex-wrap items-center gap-1">
-            {visibleTags.map((tag) => {
-              const active =
-                selectedTag !== null &&
-                selectedTag.toLowerCase() === tag.toLowerCase()
-              return (
-                <button
-                  key={tag}
-                  type="button"
-                  onClick={(e) => {
-                    e.preventDefault()
-                    e.stopPropagation()
-                    onToggleTag(tag)
-                  }}
-                  className={cn(
-                    'max-w-full truncate rounded-full border px-2 py-0.5 text-[11px] leading-tight transition-colors',
-                    active
-                      ? 'border-[var(--brand)] bg-accent font-medium text-foreground'
-                      : 'border-input bg-muted/50 text-muted-foreground hover:text-foreground',
-                  )}
-                >
-                  {tag}
-                </button>
-              )
-            })}
-            {extraTagCount > 0 && (
-              <span
-                title={tags.slice(3).join(', ')}
-                className="rounded-full border border-transparent bg-muted/50 px-1.5 py-0.5 text-[11px] leading-tight text-muted-foreground"
+        <div className="mt-1 flex h-5 items-center justify-between gap-2">
+          <Link
+            to="/projects/$projectId"
+            params={{ projectId: project.id }}
+            replace
+            className="min-w-0 flex-1"
+          >
+            {isImporting ? (
+              <div className="truncate text-xs text-muted-foreground">
+                {stageLabel}
+              </div>
+            ) : isImportFailed ? (
+              <div
+                className="truncate text-xs text-destructive"
+                title={importJob.error}
               >
-                +{extraTagCount}
-              </span>
+                {importJob.error || 'Import failed'}
+              </div>
+            ) : (
+              <div className="truncate text-xs text-muted-foreground">
+                Edited {timeAgo(project.lastUpdated)}
+              </div>
             )}
-          </div>
-        )}
+          </Link>
+
+          {primaryTag && (
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                title={tags.join(', ')}
+                onClick={() => onToggleTag(primaryTag)}
+                className={cn(
+                  'max-w-[6.5rem] truncate rounded-full border px-2 py-0.5 text-[11px] leading-none transition-colors',
+                  selectedTag !== null &&
+                    selectedTag.toLowerCase() === primaryTag.toLowerCase()
+                    ? 'border-[var(--brand)] bg-accent font-medium text-foreground'
+                    : 'border-input bg-muted/50 text-muted-foreground hover:text-foreground',
+                )}
+              >
+                {primaryTag}
+              </button>
+              {extraTagCount > 0 && (
+                <span
+                  title={tags.join(', ')}
+                  className="rounded-full bg-muted/60 px-1.5 py-0.5 text-[10px] leading-none text-muted-foreground"
+                >
+                  +{extraTagCount}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   )
