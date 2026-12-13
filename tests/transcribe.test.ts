@@ -473,6 +473,71 @@ describe('assembleTranscript', () => {
     ).toBe('下一段继续。')
   })
 
+  it('formats lyrics one line per phrase with blank lines on stanza pauses and internal sentence ends', () => {
+    const assembled = assembleTranscript(
+      [
+        {
+          startMs: 0,
+          endMs: 3200,
+          text: '我從海上渡過萬重浪，借鹿耳門潮勢入台江。',
+        },
+        {
+          startMs: 3500,
+          endMs: 6800,
+          text: '若我等不到天明，誰替東都守住孤城？澎湖一路只剩潮聲。',
+        },
+        {
+          startMs: 11000,
+          endMs: 14500,
+          text: '金門的月照著戰船，父親的降書擱在案前。',
+        },
+      ],
+      'zh',
+      'lyrics',
+    )
+
+    expect(assembled.text).toBe(
+      [
+        '我從海上渡過萬重浪，借鹿耳門潮勢入台江。',
+        '若我等不到天明，誰替東都守住孤城？',
+        '澎湖一路只剩潮聲。',
+        '',
+        '金門的月照著戰船，父親的降書擱在案前。',
+      ].join('\n'),
+    )
+    expect(
+      assembled.text.slice(
+        assembled.segments[0].charStart,
+        assembled.segments[0].charEnd,
+      ),
+    ).toBe('我從海上渡過萬重浪，借鹿耳門潮勢入台江。')
+    expect(
+      assembled.text.slice(
+        assembled.segments[1].charStart,
+        assembled.segments[1].charEnd,
+      ),
+    ).toBe('若我等不到天明，誰替東都守住孤城？\n澎湖一路只剩潮聲。')
+    expect(
+      assembled.text.slice(
+        assembled.segments[2].charStart,
+        assembled.segments[2].charEnd,
+      ),
+    ).toBe('金門的月照著戰船，父親的降書擱在案前。')
+  })
+
+  it('extracts contentType from structured Gemini JSON', () => {
+    const parsed = parseGeminiSegments(
+      JSON.stringify({
+        contentType: 'lyrics',
+        segments: [{ startSec: 1.2, endSec: 4.5, text: '我從海上渡過萬重浪' }],
+      }),
+    )
+    expect(parsed.contentType).toBe('lyrics')
+    expect(parsed.segments).toEqual([
+      { startMs: 1200, endMs: 4500, text: '我從海上渡過萬重浪' },
+    ])
+  })
+
   it('joins Korean segments with spaces per LANGUAGE_REGISTRY', () => {
     expect(LANGUAGE_REGISTRY.ko.joinWithSpace).toBe(true)
     const assembled = assembleTranscript(

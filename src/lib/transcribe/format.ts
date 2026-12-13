@@ -1,7 +1,13 @@
 import { LANGUAGE_REGISTRY } from './types'
-import type { RawSegment, TranscribeLanguage, TranscriptSegment } from './types'
+import type {
+  RawSegment,
+  TranscribeContentType,
+  TranscribeLanguage,
+  TranscriptSegment,
+} from './types'
 
 const PAUSE_PARAGRAPH_MS = 1500
+const LYRICS_STANZA_PAUSE_MS = 3000
 const PARAGRAPH_SENTENCE_BREAK_CHARS = 120
 const MIN_CLEANUP_CHARS = 30
 const PUNCTUATION_DENSITY_WINDOW = 40
@@ -11,6 +17,7 @@ const CJK_SPACE_RE =
   /(?<=[\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff00-\uffef])\s+(?=[\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff00-\uffef])/g
 const SPACE_BEFORE_CJK_PUNCT_RE = /\s+([，。！？；：、）】》」』])/g
 const SENTENCE_END_RE = /[。！？!?][”’」』"'）)]*$/
+const LYRICS_INTERNAL_BREAK_RE = /([。！？!?][”’」』"'）)]*)\s*(?=\S)/g
 const ASCII_WORD_CHAR_RE = /^[A-Za-z0-9]$/
 const PUNCTUATION_COUNT_RE = /[，。！？；：、,.!?;:]/g
 const CJK_CHAR_RE = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff]/g
@@ -31,6 +38,7 @@ function cleanSegmentText(raw: string, language: TranscribeLanguage): string {
 export function assembleTranscript(
   segments: ReadonlyArray<RawSegment>,
   language: TranscribeLanguage,
+  contentType: TranscribeContentType = 'speech',
 ): { text: string; segments: Array<TranscriptSegment> } {
   const { joinWithSpace } = LANGUAGE_REGISTRY[language]
   let text = ''
@@ -39,33 +47,44 @@ export function assembleTranscript(
   const assembled: Array<TranscriptSegment> = []
 
   for (const segment of segments) {
-    const cleaned = cleanSegmentText(segment.text, language)
+    let cleaned = cleanSegmentText(segment.text, language)
     if (!cleaned) continue
+
+    if (contentType === 'lyrics') {
+      cleaned = cleaned.replace(LYRICS_INTERNAL_BREAK_RE, '$1\n')
+    }
 
     const startMs = Math.max(0, Math.round(segment.startMs))
     const endMs = Math.max(startMs, Math.round(segment.endMs))
 
     let separator = ''
     if (text.length > 0) {
-      const pauseBreak =
-        lastEndMs !== null && startMs - lastEndMs >= PAUSE_PARAGRAPH_MS
-      const sentenceBreak =
-        paragraphLength >= PARAGRAPH_SENTENCE_BREAK_CHARS &&
-        SENTENCE_END_RE.test(text)
-
-      if (pauseBreak || sentenceBreak) {
-        separator = '\n'
+      if (contentType === 'lyrics') {
+        const stanzaBreak =
+          lastEndMs !== null && startMs - lastEndMs >= LYRICS_STANZA_PAUSE_MS
+        separator = stanzaBreak ? '\n\n' : '\n'
         paragraphLength = 0
-      } else if (joinWithSpace) {
-        separator = ' '
       } else {
-        const prevChar = text[text.length - 1]
-        const nextChar = cleaned[0]
-        if (
-          ASCII_WORD_CHAR_RE.test(prevChar) &&
-          ASCII_WORD_CHAR_RE.test(nextChar)
-        ) {
+        const pauseBreak =
+          lastEndMs !== null && startMs - lastEndMs >= PAUSE_PARAGRAPH_MS
+        const sentenceBreak =
+          paragraphLength >= PARAGRAPH_SENTENCE_BREAK_CHARS &&
+          SENTENCE_END_RE.test(text)
+
+        if (pauseBreak || sentenceBreak) {
+          separator = '\n'
+          paragraphLength = 0
+        } else if (joinWithSpace) {
           separator = ' '
+        } else {
+          const prevChar = text[text.length - 1]
+          const nextChar = cleaned[0]
+          if (
+            ASCII_WORD_CHAR_RE.test(prevChar) &&
+            ASCII_WORD_CHAR_RE.test(nextChar)
+          ) {
+            separator = ' '
+          }
         }
       }
     }
@@ -76,7 +95,7 @@ export function assembleTranscript(
     const charEnd = text.length
 
     paragraphLength +=
-      (separator === '\n' ? 0 : separator.length) + cleaned.length
+      (separator.includes('\n') ? 0 : separator.length) + cleaned.length
     lastEndMs = endMs
 
     assembled.push({ startMs, endMs, charStart, charEnd })
@@ -200,6 +219,7 @@ const JSON_FENCE_RE = /^```(?:json)?\s*([\s\S]*?)\s*```$/i
 export function parseGeminiSegments(raw: string): {
   segments?: Array<RawSegment>
   plainText?: string
+  contentType?: TranscribeContentType
 } {
   const trimmed = raw.trim()
   if (!trimmed) return { plainText: '' }
@@ -215,6 +235,7 @@ export function parseGeminiSegments(raw: string): {
   }
 
   let items: Array<unknown> | null = null
+  let contentType: TranscribeContentType | undefined
   if (Array.isArray(parsed)) {
     items = parsed
   } else if (
@@ -222,7 +243,11 @@ export function parseGeminiSegments(raw: string): {
     parsed !== null &&
     Array.isArray((parsed as { segments?: unknown }).segments)
   ) {
-    items = (parsed as { segments: Array<unknown> }).segments
+    const obj = parsed as { segments: Array<unknown>; contentType?: unknown }
+    items = obj.segments
+    if (obj.contentType === 'lyrics' || obj.contentType === 'speech') {
+      contentType = obj.contentType
+    }
   }
 
   if (!items) return { plainText: trimmed }
@@ -254,7 +279,7 @@ export function parseGeminiSegments(raw: string): {
   }
 
   if (segments.length > 0) {
-    return { segments }
+    return { segments, ...(contentType ? { contentType } : {}) }
   }
 
   return { plainText: trimmed }

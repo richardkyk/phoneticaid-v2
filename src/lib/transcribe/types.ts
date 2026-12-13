@@ -13,6 +13,9 @@ export type TranscribeMode = (typeof TRANSCRIBE_MODES)[number]
 export const TRANSCRIBE_METHODS = ['captions', 'asr', 'gemini'] as const
 export type TranscribeMethod = (typeof TRANSCRIBE_METHODS)[number]
 
+export const TRANSCRIBE_CONTENT_TYPES = ['speech', 'lyrics'] as const
+export type TranscribeContentType = (typeof TRANSCRIBE_CONTENT_TYPES)[number]
+
 export const TRANSCRIBE_STAGES = [
   'fetching',
   'downloading',
@@ -106,6 +109,7 @@ export interface ProjectSource {
   title?: string
   language: TranscribeLanguage
   method: TranscribeMethod
+  contentType?: TranscribeContentType
   provider?: string
   segments?: Array<TranscriptSegment>
 }
@@ -167,6 +171,7 @@ export const projectSourceSchema = z.object({
   title: z.string().max(500).optional(),
   language: z.enum(TRANSCRIBE_LANGUAGES),
   method: z.enum(TRANSCRIBE_METHODS),
+  contentType: z.enum(TRANSCRIBE_CONTENT_TYPES).optional(),
   provider: z.string().max(100).optional(),
   segments: z.array(transcriptSegmentSchema).optional(),
 })

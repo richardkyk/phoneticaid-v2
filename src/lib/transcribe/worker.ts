@@ -23,6 +23,7 @@ import type {
   EnabledTranscribeLanguage,
   ProjectSource,
   RawSegment,
+  TranscribeContentType,
   TranscribeEvent,
   TranscribeLanguage,
   TranscribeMethod,
@@ -628,6 +629,10 @@ const GEMINI_SEGMENT_GENERATION_CONFIG = {
   responseSchema: {
     type: 'OBJECT',
     properties: {
+      contentType: {
+        type: 'STRING',
+        enum: ['speech', 'lyrics'],
+      },
       segments: {
         type: 'ARRAY',
         items: {
@@ -641,7 +646,7 @@ const GEMINI_SEGMENT_GENERATION_CONFIG = {
         },
       },
     },
-    required: ['segments'],
+    required: ['contentType', 'segments'],
   },
 } as const
 
@@ -653,6 +658,7 @@ export async function transcribeYouTubeWithGemini(
 ): Promise<{
   segments?: Array<RawSegment>
   plainText?: string
+  contentType?: TranscribeContentType
   provider: string
 }> {
   const apiKey = env.GEMINI_API_KEY
@@ -660,13 +666,16 @@ export async function transcribeYouTubeWithGemini(
 
   const { label } = LANGUAGE_REGISTRY[language]
   const structuredPrompt = [
-    `Transcribe the spoken ${label} audio from this YouTube video verbatim with natural punctuation.`,
-    'Split the transcript into short timed phrase or sentence segments suitable for synced playback, each with startSec, endSec (in seconds), and text.',
+    `Transcribe the ${label} audio from this YouTube video verbatim with natural punctuation.`,
+    'Set contentType to "lyrics" if this is a song, singing, or musical chant, or "speech" if it is spoken narration, dialogue, a podcast, or a lecture.',
+    'For "lyrics", put one lyric line per segment matching the musical phrasing.',
+    'For "speech", split into short timed phrase or sentence segments suitable for synced playback.',
+    'Each segment must include startSec, endSec (in seconds), and text.',
     'Do not translate, summarize, or add commentary.',
   ].join(' ')
   const plainPrompt = [
-    `Transcribe the spoken ${label} audio from this YouTube video verbatim.`,
-    'Include accurate punctuation and natural paragraph breaks.',
+    `Transcribe the ${label} audio from this YouTube video verbatim.`,
+    'If this is a song or lyrics, put each lyric line on its own line with blank lines between verses; if it is speech, use natural paragraphs with accurate punctuation.',
     'Do not translate, summarize, add timestamps, or include commentary.',
     'Return only the transcript text.',
   ].join(' ')
@@ -858,6 +867,7 @@ async function finalizeTranscript(opts: {
   title: string
   language: TranscribeLanguage
   method: TranscribeMethod
+  contentType?: TranscribeContentType
   provider: string
   kind: 'youtube' | 'audio'
   url?: string
@@ -877,7 +887,11 @@ async function finalizeTranscript(opts: {
   let segments: Array<TranscriptSegment> | undefined
 
   if (opts.rawSegments) {
-    const assembled = assembleTranscript(opts.rawSegments, opts.language)
+    const assembled = assembleTranscript(
+      opts.rawSegments,
+      opts.language,
+      opts.contentType ?? 'speech',
+    )
     text = assembled.text
     segments = assembled.segments.length > 0 ? assembled.segments : undefined
   } else {
@@ -888,7 +902,11 @@ async function finalizeTranscript(opts: {
     throw new Error('Transcription produced no text')
   }
 
-  if (opts.cleanPunctuation && needsPunctuationCleanup(text, opts.language)) {
+  if (
+    opts.cleanPunctuation &&
+    opts.contentType !== 'lyrics' &&
+    needsPunctuationCleanup(text, opts.language)
+  ) {
     const cleaned = await cleanupPunctuation(text, opts.language)
     if (cleaned.changed) {
       text = cleaned.text
@@ -903,6 +921,7 @@ async function finalizeTranscript(opts: {
     title: opts.title,
     language: opts.language,
     method: opts.method,
+    ...(opts.contentType ? { contentType: opts.contentType } : {}),
     provider: opts.provider,
     ...(segments ? { segments } : {}),
   }
@@ -1052,6 +1071,7 @@ export async function runYouTubePipeline(
       title,
       language: input.language,
       method: 'gemini',
+      contentType: gemini.contentType,
       provider: gemini.provider,
       kind: 'youtube',
       url: input.url,
