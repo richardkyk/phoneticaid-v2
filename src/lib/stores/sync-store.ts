@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { getText } from '../piece-table'
+import { extractStyleRuns, getText } from '../piece-table'
 import { providerIds } from '../translate/providers'
 import { sync } from '../sync/functions'
 import type { SyncedProject, SyncedSettings } from '../sync/functions'
@@ -84,18 +84,22 @@ export const useSyncStore = create<SyncState>()(
         const { pushed } = get()
         const changed: Array<SyncedProject> = projects
           .filter((p) => pushed[p.id] !== p.lastUpdated)
-          .map((p) => ({
-            id: p.id,
-            updatedAt: p.lastUpdated,
-            deleted: false,
-            data: {
-              title: p.title,
-              text: getText(p.pt),
-              doc: { ...p.doc },
-              readings: p.readings,
-              pickedReadings: p.pickedReadings,
-            },
-          }))
+          .map((p) => {
+            const styles = extractStyleRuns(p.pt)
+            return {
+              id: p.id,
+              updatedAt: p.lastUpdated,
+              deleted: false,
+              data: {
+                title: p.title,
+                text: getText(p.pt),
+                ...(styles.length > 0 ? { styles } : {}),
+                doc: { ...p.doc },
+                readings: p.readings,
+                pickedReadings: p.pickedReadings,
+              },
+            }
+          })
         for (const [id, at] of Object.entries(deleted)) {
           if (pushed[id] !== at) {
             changed.push({ id, updatedAt: at, deleted: true })

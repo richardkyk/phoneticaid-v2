@@ -7,7 +7,7 @@ import {
   Position,
   positionToGrid,
 } from '@/lib/layout'
-import { PieceTable } from '@/lib/piece-table'
+import { createPieceTable, PieceTable } from '@/lib/piece-table'
 
 const pt = (text: string): PieceTable => ({
   original: text,
@@ -70,6 +70,21 @@ describe('buildLayout', () => {
     expect(layout.rows[1].map((c) => c.index)).toEqual([3, 4, -1, -1, -1])
     expect(layout.rows[1].map((c) => c.virtual)).toEqual([0, 0, 0, 1, 2])
     expect(layout.rows[0][4].index).toBe(2)
+  })
+
+  it('propagates piece styles onto content cells across soft wraps and newlines', () => {
+    const styled = createPieceTable('ab\ncde', [
+      { start: 0, end: 2, bold: true },
+      { start: 3, end: 5, color: 'red' },
+    ])
+    const layout = buildLayout(styled, 2)
+    expect(layout.rows[0][0].style).toEqual({ bold: true })
+    expect(layout.rows[0][1].style).toEqual({ bold: true })
+    expect(layout.rows[0][2].style).toBeUndefined()
+    expect(layout.rows[1][0].style).toEqual({ color: 'red' })
+    expect(layout.rows[1][1].style).toEqual({ color: 'red' })
+    expect(layout.rows[2][0].style).toBeUndefined()
+    expect(layout.rows[2][1].style).toBeUndefined()
   })
 })
 

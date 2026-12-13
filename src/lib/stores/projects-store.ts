@@ -1,6 +1,11 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { getText, PieceTable } from '../piece-table'
+import {
+  createPieceTable,
+  extractStyleRuns,
+  getText,
+  PieceTable,
+} from '../piece-table'
 import { useCursorStore } from './cursor-store'
 import { useHistoryStore } from './history-store'
 import { useTranslateStore } from './translate-store'
@@ -15,13 +20,7 @@ import {
   useDocumentStore,
 } from './document-store'
 
-const blankPieceTable = (text = ''): PieceTable => ({
-  original: text,
-  add: '',
-  pieces: text.length
-    ? [{ buffer: 'original', start: 0, length: text.length }]
-    : [],
-})
+const blankPieceTable = (text = ''): PieceTable => createPieceTable(text)
 
 export interface Project {
   id: string
@@ -136,7 +135,10 @@ export const useProjectsStore = create<MultiProjectState>()(
         const copy = {
           id: newId(),
           title: `${project.title} (copy)`,
-          pt: blankPieceTable(getText(project.pt)),
+          pt: createPieceTable(
+            getText(project.pt),
+            extractStyleRuns(project.pt),
+          ),
           doc: structuredClone(project.doc),
           readings: structuredClone(project.readings),
           pickedReadings: structuredClone(project.pickedReadings),
@@ -190,7 +192,7 @@ export const useProjectsStore = create<MultiProjectState>()(
           const project: Project = {
             id: remote.id,
             title: remote.data.title,
-            pt: blankPieceTable(remote.data.text),
+            pt: createPieceTable(remote.data.text, remote.data.styles),
             doc: {
               ...defaultDocumentState(),
               ...(remote.data.doc as Partial<DocumentState>),
@@ -243,12 +245,12 @@ export const useProjectsStore = create<MultiProjectState>()(
     }),
     {
       name: 'multi-project-piece-table',
-      // the piece tables are stored as plain text
+      // the piece tables are compacted to original text + style runs
       partialize: (state) => ({
         projectCount: state.projectCount,
         projects: state.projects.map((p) => ({
           ...p,
-          pt: blankPieceTable(getText(p.pt)),
+          pt: createPieceTable(getText(p.pt), extractStyleRuns(p.pt)),
         })),
         activeId: state.activeId,
         deleted: state.deleted,

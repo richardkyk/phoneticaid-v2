@@ -1,11 +1,31 @@
 import { describe, it, expect } from 'vitest'
 import {
+  createPieceTable,
   deleteRange,
+  extractStyleRuns,
+  formatRange,
+  getRangeStyleState,
   getText,
   insertText,
   PieceTable,
+  styleAt,
   textLength,
 } from '@/lib/piece-table'
+import {
+  isTextColor,
+  mergeStyle,
+  normalizeStyle,
+  sameStyle,
+  styleCssColor,
+  TEXT_COLOR_META,
+  TEXT_COLORS,
+} from '@/lib/text-style'
+import type {
+  StyleRun,
+  TextColor,
+  TextStyle,
+  TextStylePatch,
+} from '@/lib/text-style'
 
 function makePT(...parts: string[]): PieceTable {
   const pt: PieceTable = { original: '', add: '', pieces: [] }
@@ -180,4 +200,275 @@ describe('typing on', () => {
       expect(textLength(snap)).toBe(text.length)
     }
   })
+})
+
+describe('text-style helpers', () => {
+  it('validates colors and exposes palette metadata', () => {
+    for (const color of TEXT_COLORS) {
+      expect(isTextColor(color)).toBe(true)
+      expect(styleCssColor(color)).toBe(`var(${TEXT_COLOR_META[color].cssVar})`)
+      expect(TEXT_COLOR_META[color].printHex).toMatch(/^#[0-9a-f]{6}$/i)
+    }
+    expect(isTextColor('orange')).toBe(false)
+    expect(isTextColor(null)).toBe(false)
+    expect(isTextColor(123)).toBe(false)
+  })
+
+  it('normalizes, compares, and merges styles', () => {
+    expect(normalizeStyle(undefined)).toBeUndefined()
+    expect(normalizeStyle(null)).toBeUndefined()
+    expect(normalizeStyle({})).toBeUndefined()
+    expect(normalizeStyle({ bold: false })).toBeUndefined()
+    expect(normalizeStyle({ bold: true })).toEqual({ bold: true })
+    expect(normalizeStyle({ color: 'red' })).toEqual({ color: 'red' })
+    expect(normalizeStyle({ bold: true, color: 'blue' })).toEqual({
+      bold: true,
+      color: 'blue',
+    })
+
+    expect(sameStyle(undefined, {})).toBe(true)
+    expect(sameStyle({ bold: true }, { bold: true })).toBe(true)
+    expect(sameStyle({ bold: true }, { bold: true, color: 'red' })).toBe(false)
+
+    expect(mergeStyle(undefined, { bold: true })).toEqual({ bold: true })
+    expect(mergeStyle({ bold: true }, { color: 'green' })).toEqual({
+      bold: true,
+      color: 'green',
+    })
+    expect(mergeStyle({ bold: true, color: 'green' }, { bold: false })).toEqual(
+      { color: 'green' },
+    )
+    expect(mergeStyle({ bold: true, color: 'green' }, { color: null })).toEqual(
+      { bold: true },
+    )
+    expect(mergeStyle({ color: 'green' }, { color: null })).toBeUndefined()
+  })
+})
+
+describe('inline styles in piece table', () => {
+  const snapshot = (pt: PieceTable): PieceTable => ({
+    ...pt,
+    pieces: pt.pieces.slice(),
+  })
+
+  it('applies, updates, clears, and coalesces styles with formatRange', () => {
+    const pt = createPieceTable('abcdef')
+    expect(formatRange(pt, 2, 2, { bold: true })).toBe(false)
+    expect(formatRange(pt, 10, 20, { bold: true })).toBe(false)
+
+    expect(formatRange(pt, 4, 2, { bold: true })).toBe(true)
+    expect(extractStyleRuns(pt)).toEqual([{ start: 2, end: 4, bold: true }])
+    expect(formatRange(pt, 2, 4, { bold: true })).toBe(false)
+
+    expect(formatRange(pt, 1, 5, { color: 'red' })).toBe(true)
+    expect(extractStyleRuns(pt)).toEqual([
+      { start: 1, end: 2, color: 'red' },
+      { start: 2, end: 4, bold: true, color: 'red' },
+      { start: 4, end: 5, color: 'red' },
+    ])
+
+    expect(formatRange(pt, 0, 6, { bold: false, color: null })).toBe(true)
+    expect(extractStyleRuns(pt)).toEqual([])
+    expect(pt.pieces).toEqual([{ buffer: 'original', start: 0, length: 6 }])
+  })
+
+  it('inherits, overrides, and clears style on insertText', () => {
+    const pt = createPieceTable('你好世界', [{ start: 0, end: 2, bold: true }])
+    // inherit bold from index 1 ('好')
+    insertText(pt, 2, '呀')
+    expect(getText(pt)).toBe('你好呀世界')
+    expect(extractStyleRuns(pt)).toEqual([{ start: 0, end: 3, bold: true }])
+
+    // typing at index 0 stays unstyled
+    insertText(pt, 0, '>')
+    expect(extractStyleRuns(pt)).toEqual([{ start: 1, end: 4, bold: true }])
+
+    // explicit null forces unstyled even after bold text
+    insertText(pt, 4, ' ', null)
+    expect(extractStyleRuns(pt)).toEqual([{ start: 1, end: 4, bold: true }])
+
+    // explicit style object starts a styled piece and extends while matching
+    insertText(pt, 5, '红', { color: 'red' })
+    const pieceCount = pt.pieces.length
+    insertText(pt, 6, '色')
+    expect(pt.pieces).toHaveLength(pieceCount)
+    expect(extractStyleRuns(pt)).toEqual([
+      { start: 1, end: 4, bold: true },
+      { start: 5, end: 7, color: 'red' },
+    ])
+
+    // changing style breaks piece extension
+    insertText(pt, 7, '蓝', { color: 'blue' })
+    expect(pt.pieces).toHaveLength(pieceCount + 1)
+    expect(styleAt(pt, 7)).toEqual({ color: 'red' })
+    expect(styleAt(pt, 8)).toEqual({ color: 'blue' })
+    expect(styleAt(pt, 0)).toBeUndefined()
+  })
+
+  it('reports accurate range style states', () => {
+    const pt = createPieceTable('abcdef', [
+      { start: 0, end: 2, bold: true, color: 'red' },
+      { start: 2, end: 4, bold: true, color: 'blue' },
+      { start: 4, end: 6, color: 'blue' },
+    ])
+
+    expect(getRangeStyleState(pt, 0, 0)).toEqual({
+      allBold: false,
+      commonColor: null,
+    })
+    expect(getRangeStyleState(pt, 0, 2)).toEqual({
+      allBold: true,
+      commonColor: 'red',
+    })
+    expect(getRangeStyleState(pt, 0, 4)).toEqual({
+      allBold: true,
+      commonColor: 'mixed',
+    })
+    expect(getRangeStyleState(pt, 2, 6)).toEqual({
+      allBold: false,
+      commonColor: 'blue',
+    })
+    expect(getRangeStyleState(pt, 4, 6)).toEqual({
+      allBold: false,
+      commonColor: 'blue',
+    })
+  })
+
+  it('preserves undo snapshot pieces immutably across formatting and edits', () => {
+    let pt = createPieceTable('你好世界')
+    const snapshots: Array<{ pt: PieceTable; text: string; runs: StyleRun[] }> =
+      []
+    const record = () =>
+      snapshots.push({
+        pt,
+        text: getText(pt),
+        runs: extractStyleRuns(pt),
+      })
+
+    record()
+    pt = snapshot(pt)
+    formatRange(pt, 0, 2, { bold: true })
+    record()
+
+    pt = snapshot(pt)
+    formatRange(pt, 1, 3, { color: 'purple' })
+    record()
+
+    pt = snapshot(pt)
+    insertText(pt, 2, '！', { bold: true, color: 'amber' })
+    record()
+
+    pt = snapshot(pt)
+    formatRange(pt, 0, textLength(pt), { bold: false, color: null })
+    record()
+
+    for (const snap of snapshots) {
+      expect(getText(snap.pt)).toBe(snap.text)
+      expect(extractStyleRuns(snap.pt)).toEqual(snap.runs)
+    }
+  })
+
+  it('rebuilds clean piece tables from valid, out-of-range, unsorted, and overlapping runs', () => {
+    const pt = createPieceTable('abcdef', [
+      { start: -5, end: 2, bold: true },
+      { start: 4, end: 99, color: 'green' },
+      { start: 3, end: 3, bold: true },
+      { start: 5, end: 2, color: 'red' },
+      { start: Number.NaN, end: 2, bold: true },
+    ])
+    expect(getText(pt)).toBe('abcdef')
+    expect(extractStyleRuns(pt)).toEqual([
+      { start: 0, end: 2, bold: true },
+      { start: 4, end: 6, color: 'green' },
+    ])
+
+    const overlapping = createPieceTable('abcdef', [
+      { start: 2, end: 5, color: 'blue' },
+      { start: 0, end: 4, bold: true },
+    ])
+    expect(getText(overlapping)).toBe('abcdef')
+    expect(extractStyleRuns(overlapping)).toEqual([
+      { start: 0, end: 2, bold: true },
+      { start: 2, end: 4, bold: true, color: 'blue' },
+      { start: 4, end: 5, color: 'blue' },
+    ])
+  })
+
+  it.each([11, 22, 33, 44])(
+    'randomized edits and formatting match a character-level model (seed %i)',
+    (seed) => {
+      const random = rng(seed)
+      const pt = createPieceTable('你好世界\nabcdef')
+      const model: Array<{ ch: string; style?: TextStyle }> = [
+        ...'你好世界\nabcdef',
+      ].map((ch) => ({ ch }))
+
+      const pickColor = (): TextColor =>
+        TEXT_COLORS[Math.floor(random() * TEXT_COLORS.length)]
+
+      for (let step = 0; step < 300; step++) {
+        const op = random()
+        const a = Math.floor(random() * (model.length + 1))
+
+        if (op < 0.35) {
+          const text = '字ab\n'.slice(0, 1 + Math.floor(random() * 4))
+          const mode = random()
+          const styleArg: TextStyle | null | undefined =
+            mode < 0.5
+              ? undefined
+              : mode < 0.7
+                ? null
+                : {
+                    bold: random() < 0.5 ? true : undefined,
+                    color: random() < 0.5 ? pickColor() : undefined,
+                  }
+          const expectedStyle =
+            styleArg === undefined
+              ? a > 0
+                ? model[a - 1].style
+                : undefined
+              : styleArg === null
+                ? undefined
+                : normalizeStyle(styleArg)
+          insertText(pt, a, text, styleArg)
+          model.splice(
+            a,
+            0,
+            ...[...text].map((ch) => ({ ch, style: expectedStyle })),
+          )
+        } else if (op < 0.6) {
+          const b = Math.floor(random() * (model.length + 1))
+          deleteRange(pt, a, b)
+          const [s, e] = a < b ? [a, b] : [b, a]
+          model.splice(s, e - s)
+        } else {
+          const b = Math.floor(random() * (model.length + 1))
+          const patch: TextStylePatch = {}
+          if (random() < 0.6) patch.bold = random() < 0.5
+          if (random() < 0.6) patch.color = random() < 0.3 ? null : pickColor()
+          const [s, e] = a < b ? [a, b] : [b, a]
+          let expectedChanged = false
+          for (let i = s; i < e; i++) {
+            const next = mergeStyle(model[i].style, patch)
+            if (!sameStyle(model[i].style, next)) {
+              model[i].style = next
+              expectedChanged = true
+            }
+          }
+          expect(formatRange(pt, a, b, patch)).toBe(expectedChanged)
+        }
+
+        expect(getText(pt)).toBe(model.map((m) => m.ch).join(''))
+        expect(pt.pieces.every((p) => p.length > 0)).toBe(true)
+
+        for (let i = 1; i <= model.length; i++) {
+          expect(styleAt(pt, i)).toEqual(model[i - 1].style)
+        }
+
+        const rebuilt = createPieceTable(getText(pt), extractStyleRuns(pt))
+        expect(getText(rebuilt)).toBe(getText(pt))
+        expect(extractStyleRuns(rebuilt)).toEqual(extractStyleRuns(pt))
+      }
+    },
+  )
 })

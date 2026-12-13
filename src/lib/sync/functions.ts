@@ -1,10 +1,19 @@
 import { createServerFn } from '@tanstack/react-start'
 import z from 'zod'
+import { TEXT_COLORS } from '../text-style'
 
-// A project as it's synced: its text rather than its piece table
+const StyleRunSchema = z.object({
+  start: z.number().int().min(0),
+  end: z.number().int().min(0),
+  bold: z.boolean().optional(),
+  color: z.enum(TEXT_COLORS).optional(),
+})
+
+// A project as it's synced: its text and style runs rather than its piece table
 const ProjectDataSchema = z.object({
   title: z.string(),
   text: z.string(),
+  styles: z.array(StyleRunSchema).optional(),
   doc: z.record(z.string(), z.any()),
   readings: z.record(z.string(), z.any()).optional(),
   pickedReadings: z.record(z.string(), z.any()).optional(),

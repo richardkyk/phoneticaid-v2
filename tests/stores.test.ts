@@ -1,7 +1,14 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { getText } from '@/lib/piece-table'
+import {
+  createPieceTable,
+  extractStyleRuns,
+  formatRange,
+  getText,
+} from '@/lib/piece-table'
+import { sync } from '@/lib/sync/functions'
+import { useSyncStore } from '@/lib/stores/sync-store'
 import { parseLexicon, useLexiconStore } from '@/lib/hsk'
 import { useCursorStore } from '@/lib/stores/cursor-store'
 import { useCameraStore } from '@/lib/stores/camera-store'
@@ -14,6 +21,7 @@ import { defaultDocumentState } from '@/lib/stores/document-store'
 import { chooseReadings } from '@/lib/translate/functions'
 
 vi.mock('@/lib/translate/functions', () => ({ chooseReadings: vi.fn() }))
+vi.mock('@/lib/sync/functions', () => ({ sync: vi.fn() }))
 
 beforeEach(() => vi.clearAllMocks())
 
@@ -165,6 +173,137 @@ describe('applySynced', () => {
     expect(text()).toBe('remote')
     history().undo()
     expect(text()).toBe('remote')
+  })
+
+  it('reconstructs styles on sync and keeps legacy plain projects compatible', () => {
+    reset(project('a', ''))
+    projects().applySynced([
+      {
+        id: 'styled',
+        updatedAt: Date.now() + 1000,
+        deleted: false,
+        data: {
+          title: 'Styled',
+          text: '你好世界',
+          styles: [{ start: 0, end: 2, bold: true, color: 'blue' }],
+          doc: {},
+        },
+      },
+      {
+        id: 'plain',
+        updatedAt: Date.now() + 1000,
+        deleted: false,
+        data: {
+          title: 'Plain',
+          text: '普通文本',
+          doc: {},
+        },
+      },
+    ])
+
+    const styled = projects().projects.find((p) => p.id === 'styled')!
+    const plain = projects().projects.find((p) => p.id === 'plain')!
+    expect(extractStyleRuns(styled.pt)).toEqual([
+      { start: 0, end: 2, bold: true, color: 'blue' },
+    ])
+    expect(extractStyleRuns(plain.pt)).toEqual([])
+  })
+})
+
+describe('style duplication, persistence, and sync payloads', () => {
+  it('duplicates a project with its inline styles intact', () => {
+    const src = project('src', '你好世界')
+    src.pt = createPieceTable('你好世界', [
+      { start: 0, end: 2, bold: true },
+      { start: 2, end: 4, color: 'green' },
+    ])
+    reset(src)
+
+    const copy = projects().duplicateProject('src')!
+    expect(getText(copy.pt)).toBe('你好世界')
+    expect(extractStyleRuns(copy.pt)).toEqual([
+      { start: 0, end: 2, bold: true },
+      { start: 2, end: 4, color: 'green' },
+    ])
+
+    formatRange(copy.pt, 0, 2, { bold: false })
+    expect(extractStyleRuns(projects().projects[0].pt)).toEqual([
+      { start: 0, end: 2, bold: true },
+      { start: 2, end: 4, color: 'green' },
+    ])
+  })
+
+  it('persists styled piece tables compactly and rehydrates legacy unstyled projects', async () => {
+    const styled = project('styled', '你好世界')
+    styled.pt = createPieceTable('你好世界', [
+      { start: 1, end: 3, bold: true, color: 'amber' },
+    ])
+    reset(styled)
+    type('！')
+
+    const persisted = JSON.parse(
+      localStorage.getItem('multi-project-piece-table')!,
+    )
+    expect(persisted.state.projects[0].pt.add).toBe('')
+    expect(extractStyleRuns(persisted.state.projects[0].pt)).toEqual([
+      { start: 2, end: 4, bold: true, color: 'amber' },
+    ])
+
+    localStorage.setItem(
+      'multi-project-piece-table',
+      JSON.stringify({
+        state: {
+          projectCount: 1,
+          activeId: 'legacy',
+          deleted: {},
+          projects: [
+            {
+              id: 'legacy',
+              title: 'Legacy',
+              pt: {
+                original: '旧文档',
+                add: '',
+                pieces: [{ buffer: 'original', start: 0, length: 3 }],
+              },
+              doc: defaultDocumentState(),
+              lastUpdated: 10,
+            },
+          ],
+        },
+        version: 0,
+      }),
+    )
+    await useProjectsStore.persist.rehydrate()
+    const loaded = projects().getActiveProject()
+    expect(loaded.id).toBe('legacy')
+    expect(getText(loaded.pt)).toBe('旧文档')
+    expect(extractStyleRuns(loaded.pt)).toEqual([])
+  })
+
+  it('only sends styles in sync payloads when a project has styled text', async () => {
+    const styled = project('styled', '你好')
+    styled.pt = createPieceTable('你好', [
+      { start: 0, end: 2, color: 'purple' },
+    ])
+    const plain = project('plain', '世界')
+    reset(styled, plain)
+
+    vi.mocked(sync).mockResolvedValue({
+      ok: true,
+      cursor: 100,
+      projects: [],
+      settings: null,
+    })
+    useSyncStore.setState({ userId: 'u1', cursor: 0, pushed: {} })
+    await useSyncStore.getState().syncNow()
+
+    const sent = vi.mocked(sync).mock.calls[0][0].data.projects
+    const sentStyled = sent.find((p) => p.id === 'styled')!
+    const sentPlain = sent.find((p) => p.id === 'plain')!
+    expect(sentStyled.data?.styles).toEqual([
+      { start: 0, end: 2, color: 'purple' },
+    ])
+    expect('styles' in (sentPlain.data ?? {})).toBe(false)
   })
 })
 

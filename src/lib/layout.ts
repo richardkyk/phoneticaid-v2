@@ -1,4 +1,5 @@
 import { PieceTable } from './piece-table'
+import type { TextStyle } from './text-style'
 import { clamp } from './utils'
 
 // The grid has `columns` cells per row for content, plus one extra (hidden)
@@ -18,6 +19,7 @@ export interface Cell {
   pieceIndex: number
   // how many cells past the end of the line this padding cell is
   virtual: number
+  style?: TextStyle
 }
 
 export interface Line {
@@ -104,6 +106,7 @@ export function buildLayout(pt: PieceTable, columns: number): Layout {
           index,
           pieceIndex: i,
           virtual: 0,
+          ...(piece.style ? { style: piece.style } : {}),
         })
       }
       index++
