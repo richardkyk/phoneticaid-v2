@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createPieceTable } from '@/lib/piece-table'
 import type { PieceTable } from '@/lib/piece-table'
-import { TEXT_COLOR_META } from '@/lib/text-style'
+import { HIGHLIGHT_COLOR_META, TEXT_COLOR_META } from '@/lib/text-style'
 import { getLayout } from '@/lib/layout'
 import { parseLexicon } from '@/lib/hsk'
 import { getAnalysis } from '@/lib/words'
@@ -164,6 +164,50 @@ describe('buildPdfExportPayload', () => {
     expect(payload.pages[0].chars[3].bold).toBeUndefined()
     expect(payload.pages[0].chars[3].color).toBeUndefined()
   })
+
+  it('merges highlight and underline runs and emits emphasis dots in payload', () => {
+    const pt = createPieceTable('你好世界', [
+      { start: 0, end: 2, highlight: 'yellow', underline: true, color: 'red' },
+      { start: 2, end: 3, underline: true, dot: true },
+      { start: 3, end: 4, dot: true, color: 'blue' },
+    ])
+    const doc = makeDocument()
+    const layout = getLayout(pt, doc.columns)
+    const analysis = getAnalysis(pt, lexicon)
+
+    const payload = buildPdfExportPayload(
+      'Emphasis',
+      doc,
+      layout,
+      analysis,
+      null,
+      null,
+    )
+
+    expect(pdfExportRequestSchema.parse(payload)).toEqual(payload)
+    expect(payload.pages[0].highlights).toHaveLength(1)
+    expect(payload.pages[0].highlights[0]).toMatchObject({ color: 'yellow' })
+    expect(payload.pages[0].underlines).toHaveLength(2)
+    expect(payload.pages[0].underlines[0]).toMatchObject({ color: 'red' })
+    expect(payload.pages[0].underlines[1].color).toBeUndefined()
+    expect(payload.pages[0].emphasisDots).toHaveLength(2)
+    expect(payload.pages[0].emphasisDots[0].color).toBeUndefined()
+    expect(payload.pages[0].emphasisDots[1]).toMatchObject({ color: 'blue' })
+
+    // Older payloads omitting the new optional arrays default them to []
+    const parsedLegacy = pdfExportRequestSchema.parse({
+      title: 'Legacy',
+      pageWidthMm: 210,
+      pageHeightMm: 297,
+      fontSizeMm: 10,
+      pinyinSizeMm: 4,
+      vertical: false,
+      pages: [{ wordGroups: [], pinyins: [], chars: [] }],
+    })
+    expect(parsedLegacy.pages[0].highlights).toEqual([])
+    expect(parsedLegacy.pages[0].underlines).toEqual([])
+    expect(parsedLegacy.pages[0].emphasisDots).toEqual([])
+  })
 })
 
 describe('buildPrintHtml & escaping', () => {
@@ -244,6 +288,52 @@ describe('buildPrintHtml & escaping', () => {
       `<span style="font-weight:700;color:${TEXT_COLOR_META.purple.printHex};">世</span>`,
     )
     expect(html).toContain('<span>界</span>')
+  })
+
+  it('emits highlight, underline, and emphasis dot layers in print HTML', () => {
+    const html = buildPrintHtml(
+      {
+        title: 'Emphasis',
+        pageWidthMm: 210,
+        pageHeightMm: 297,
+        fontSizeMm: 10,
+        pinyinSizeMm: 4,
+        vertical: false,
+        pages: [
+          {
+            wordGroups: [],
+            highlights: [{ x: 15, y: 15, w: 21, h: 10, color: 'yellow' }],
+            underlines: [
+              { x: 15, y: 24.35, w: 21, h: 0.65, color: 'red' },
+              { x: 37, y: 24.35, w: 10, h: 0.65 },
+            ],
+            emphasisDots: [
+              { x: 19.4, y: 24.22, w: 1.2, h: 1.2 },
+              { x: 30.4, y: 24.22, w: 1.2, h: 1.2, color: 'blue' },
+            ],
+            pinyins: [],
+            chars: [{ x: 15, y: 15, w: 10, h: 10, text: '你' }],
+          },
+        ],
+      },
+      'https://example.com',
+    )
+
+    expect(html).toContain(
+      `<div class="hl" style="left:15mm;top:15mm;width:21mm;height:10mm;background:${HIGHLIGHT_COLOR_META.yellow.printRgba}"></div>`,
+    )
+    expect(html).toContain(
+      `<div class="ul" style="left:15mm;top:24.35mm;width:21mm;height:0.65mm;background:${TEXT_COLOR_META.red.printHex}"></div>`,
+    )
+    expect(html).toContain(
+      '<div class="ul" style="left:37mm;top:24.35mm;width:10mm;height:0.65mm;background:#000000"></div>',
+    )
+    expect(html).toContain(
+      '<div class="ed" style="left:19.4mm;top:24.22mm;width:1.2mm;height:1.2mm;background:#000000"></div>',
+    )
+    expect(html).toContain(
+      `<div class="ed" style="left:30.4mm;top:24.22mm;width:1.2mm;height:1.2mm;background:${TEXT_COLOR_META.blue.printHex}"></div>`,
+    )
   })
 })
 

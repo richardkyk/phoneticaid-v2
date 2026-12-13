@@ -6,6 +6,7 @@ import {
   displayedSelection,
   insertAtCursor,
   toggleBoldSelection,
+  toggleUnderlineSelection,
 } from '@/lib/stores/piece-table-store'
 import { keyToCaretMove } from '@/lib/geometry'
 import { useCameraStore } from '@/lib/stores/camera-store'
@@ -124,6 +125,13 @@ export const handleEditorKeyDown = (e: KeyboardEvent | React.KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey) {
         e.preventDefault()
         toggleBoldSelection()
+      }
+      break
+    case 'u':
+    case 'U':
+      if (e.metaKey || e.ctrlKey) {
+        e.preventDefault()
+        toggleUnderlineSelection()
       }
       break
   }

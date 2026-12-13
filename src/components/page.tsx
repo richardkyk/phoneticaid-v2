@@ -1,7 +1,13 @@
 import { DocumentStore } from '@/lib/stores/document-store'
 import { Fragment } from 'react/jsx-runtime'
 import { Cell, Layout } from '@/lib/layout'
-import { Cursor, Grid, Highlight } from './grid'
+import {
+  Cursor,
+  Grid,
+  Highlight,
+  TextDecorations,
+  TextHighlights,
+} from './grid'
 import { memo } from 'react'
 import type { TextAnalysis } from '@/lib/words'
 import {
@@ -46,6 +52,7 @@ export const Page = memo(function Page(props: PageProps) {
           analysis={props.analysis}
           hidden={hidden}
         />
+        <TextHighlights document={document} pageRows={props.pageRows} />
         <Grid
           document={document}
           pageIndex={props.pageIndex}
@@ -54,6 +61,7 @@ export const Page = memo(function Page(props: PageProps) {
           hidden={hidden}
           display={props.display}
         />
+        <TextDecorations document={document} pageRows={props.pageRows} />
         <RevealedPinyin
           document={document}
           pageRows={props.pageRows}

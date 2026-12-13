@@ -1,9 +1,21 @@
 import { z } from 'zod'
-import { charRect, isVertical, pinyinRect, spanRect } from '@/lib/geometry'
+import {
+  charRect,
+  emphasisDotRect,
+  isVertical,
+  pinyinRect,
+  spanRect,
+  underlineRect,
+} from '@/lib/geometry'
 import type { GeometrySettings } from '@/lib/geometry'
-import { paginate } from '@/lib/layout'
+import { paginate, rowHighlightRuns, rowUnderlineRuns } from '@/lib/layout'
 import type { Cell, Layout } from '@/lib/layout'
-import { TEXT_COLOR_META, TEXT_COLORS } from '@/lib/text-style'
+import {
+  HIGHLIGHT_COLOR_META,
+  HIGHLIGHT_COLORS,
+  TEXT_COLOR_META,
+  TEXT_COLORS,
+} from '@/lib/text-style'
 import type { TextAnalysis } from '@/lib/words'
 
 const rectMmSchema = z.object({
@@ -11,6 +23,14 @@ const rectMmSchema = z.object({
   y: z.number().finite().min(-100).max(1000),
   w: z.number().finite().min(0).max(1000),
   h: z.number().finite().min(0).max(1000),
+})
+
+const highlightItemSchema = rectMmSchema.extend({
+  color: z.enum(HIGHLIGHT_COLORS),
+})
+
+const coloredRectSchema = rectMmSchema.extend({
+  color: z.enum(TEXT_COLORS).optional(),
 })
 
 const textItemSchema = rectMmSchema.extend({
@@ -21,6 +41,9 @@ const textItemSchema = rectMmSchema.extend({
 
 const pageSchema = z.object({
   wordGroups: z.array(rectMmSchema).max(3000),
+  highlights: z.array(highlightItemSchema).max(5000).default([]),
+  underlines: z.array(coloredRectSchema).max(5000).default([]),
+  emphasisDots: z.array(coloredRectSchema).max(5000).default([]),
   pinyins: z.array(textItemSchema).max(5000),
   chars: z.array(textItemSchema).max(5000),
 })
@@ -36,7 +59,10 @@ export const pdfExportRequestSchema = z.object({
 })
 
 export type PdfExportRequest = z.infer<typeof pdfExportRequestSchema>
+export type PdfExportRequestInput = z.input<typeof pdfExportRequestSchema>
 export type PdfRectMm = z.infer<typeof rectMmSchema>
+export type PdfHighlightItem = z.infer<typeof highlightItemSchema>
+export type PdfColoredRect = z.infer<typeof coloredRectSchema>
 export type PdfTextItem = z.infer<typeof textItemSchema>
 export type PdfPagePayload = z.infer<typeof pageSchema>
 
@@ -81,6 +107,9 @@ export function buildPdfExportPayload(
   const paginated = paginate(layout, document.linesPerPage())
   const pages: Array<PdfPagePayload> = paginated.map((pageRows) => {
     const wordGroups: Array<PdfRectMm> = []
+    const highlights: Array<PdfHighlightItem> = []
+    const underlines: Array<PdfColoredRect> = []
+    const emphasisDots: Array<PdfColoredRect> = []
     const pinyins: Array<PdfTextItem> = []
     const chars: Array<PdfTextItem> = []
 
@@ -98,6 +127,28 @@ export function buildPdfExportPayload(
             })
           }
         }
+      }
+
+      for (const run of rowHighlightRuns(row, document.columns)) {
+        const rect = spanRect(document, line, run.startCol, run.endCol)
+        highlights.push({
+          x: roundMm(rect.x),
+          y: roundMm(rect.y),
+          w: roundMm(rect.width),
+          h: roundMm(rect.height),
+          color: run.highlight,
+        })
+      }
+
+      for (const run of rowUnderlineRuns(row, document.columns)) {
+        const rect = underlineRect(document, line, run.startCol, run.endCol)
+        underlines.push({
+          x: roundMm(rect.x),
+          y: roundMm(rect.y),
+          w: roundMm(rect.width),
+          h: roundMm(rect.height),
+          ...(run.color ? { color: run.color } : {}),
+        })
       }
 
       for (const cell of row) {
@@ -130,11 +181,21 @@ export function buildPdfExportPayload(
             ...(cell.style?.bold ? { bold: true } : {}),
             ...(cell.style?.color ? { color: cell.style.color } : {}),
           })
+          if (cell.style?.dot) {
+            const dRect = emphasisDotRect(document, line, cell.col)
+            emphasisDots.push({
+              x: roundMm(dRect.x),
+              y: roundMm(dRect.y),
+              w: roundMm(dRect.width),
+              h: roundMm(dRect.height),
+              ...(cell.style.color ? { color: cell.style.color } : {}),
+            })
+          }
         }
       }
     })
 
-    return { wordGroups, pinyins, chars }
+    return { wordGroups, highlights, underlines, emphasisDots, pinyins, chars }
   })
 
   return {
@@ -191,7 +252,7 @@ export function pdfContentDisposition(title: string): string {
  * stylesheet, using exact CSS millimeter coordinates and the hosted KaiTi2 font.
  */
 export function buildPrintHtml(
-  payload: PdfExportRequest,
+  payload: PdfExportRequestInput,
   fontOrigin: string,
 ): string {
   const safeOrigin = fontOrigin.replace(/\/+$/, '')
@@ -201,6 +262,12 @@ export function buildPrintHtml(
         .map(
           (g) =>
             `<div class="wg" style="left:${g.x}mm;top:${g.y}mm;width:${g.w}mm;height:${g.h}mm"></div>`,
+        )
+        .join('')
+      const highlights = (page.highlights ?? [])
+        .map(
+          (h) =>
+            `<div class="hl" style="left:${h.x}mm;top:${h.y}mm;width:${h.w}mm;height:${h.h}mm;background:${HIGHLIGHT_COLOR_META[h.color].printRgba}"></div>`,
         )
         .join('')
       const pinyins = page.pinyins
@@ -218,7 +285,19 @@ export function buildPrintHtml(
           return `<div class="ch" style="left:${c.x}mm;top:${c.y}mm;width:${c.w}mm;height:${c.h}mm"><span${spanAttr}>${escapeHtml(c.text)}</span></div>`
         })
         .join('')
-      return `<section class="page">${groups}${pinyins}${chars}</section>`
+      const underlines = (page.underlines ?? [])
+        .map(
+          (u) =>
+            `<div class="ul" style="left:${u.x}mm;top:${u.y}mm;width:${u.w}mm;height:${u.h}mm;background:${u.color ? TEXT_COLOR_META[u.color].printHex : '#000000'}"></div>`,
+        )
+        .join('')
+      const emphasisDots = (page.emphasisDots ?? [])
+        .map(
+          (d) =>
+            `<div class="ed" style="left:${d.x}mm;top:${d.y}mm;width:${d.w}mm;height:${d.h}mm;background:${d.color ? TEXT_COLOR_META[d.color].printHex : '#000000'}"></div>`,
+        )
+        .join('')
+      return `<section class="page">${groups}${highlights}${pinyins}${chars}${underlines}${emphasisDots}</section>`
     })
     .join('')
 
@@ -269,6 +348,15 @@ html, body {
   position: absolute;
   border-radius: 0.6mm;
   background: rgba(31, 122, 99, 0.1);
+}
+.hl {
+  position: absolute;
+  border-radius: 0.6mm;
+}
+.ul,
+.ed {
+  position: absolute;
+  border-radius: 9999px;
 }
 .py {
   position: absolute;

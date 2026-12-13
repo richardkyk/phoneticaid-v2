@@ -1,16 +1,25 @@
 import { useCursorStore, useSelection } from '@/lib/stores/cursor-store'
 import { DocumentStore } from '@/lib/stores/document-store'
 import { Fragment } from 'react/jsx-runtime'
-import { Cell, GridPoint, Layout, positionToGrid } from '@/lib/layout'
+import {
+  Cell,
+  GridPoint,
+  Layout,
+  positionToGrid,
+  rowHighlightRuns,
+  rowUnderlineRuns,
+} from '@/lib/layout'
 import {
   caretRect,
   charRect,
+  emphasisDotRect,
   isVertical,
   pinyinRect,
   spanRect,
+  underlineRect,
 } from '@/lib/geometry'
 import type { Rect } from '@/lib/geometry'
-import { styleCssColor } from '@/lib/text-style'
+import { highlightCssColor, styleCssColor } from '@/lib/text-style'
 import { cn } from '@/lib/utils'
 import type { TextAnalysis } from '@/lib/words'
 
@@ -115,7 +124,10 @@ export const Grid = (props: GridProps) => {
                 <span
                   className="font-chinese"
                   data-bold={cell.style?.bold ? '' : undefined}
+                  data-underline={cell.style?.underline ? '' : undefined}
+                  data-dot={cell.style?.dot ? '' : undefined}
                   data-color={cell.style?.color}
+                  data-highlight={cell.style?.highlight}
                   style={{
                     fontSize: `${document.fontSize * document.mmY}px`,
                     fontWeight: cell.style?.bold ? 700 : undefined,
@@ -150,6 +162,92 @@ export const Grid = (props: GridProps) => {
     </Fragment>
   )
 }
+
+interface PageLayerProps {
+  document: DocumentStore
+  pageRows: Cell[][]
+}
+
+export const TextHighlights = ({ document, pageRows }: PageLayerProps) => (
+  <Fragment>
+    {pageRows.map((row, line) =>
+      rowHighlightRuns(row, document.columns).map((run) => (
+        <div
+          key={`${line}-${run.startCol}-${run.highlight}`}
+          data-text-highlight={run.highlight}
+          className="pointer-events-none absolute rounded-sm [print-color-adjust:exact]"
+          style={{
+            ...rectStyle(
+              spanRect(document, line, run.startCol, run.endCol),
+              document,
+            ),
+            backgroundColor: highlightCssColor(run.highlight),
+          }}
+        />
+      )),
+    )}
+  </Fragment>
+)
+
+export const TextDecorations = ({ document, pageRows }: PageLayerProps) => (
+  <Fragment>
+    {pageRows.map((row, line) => (
+      <Fragment key={line}>
+        {rowUnderlineRuns(row, document.columns).map((run) => (
+          <div
+            key={`ul-${line}-${run.startCol}`}
+            data-text-underline=""
+            data-color={run.color}
+            className={cn(
+              'pointer-events-none absolute rounded-full [print-color-adjust:exact]',
+              !run.color && 'print:bg-black',
+            )}
+            style={{
+              ...rectStyle(
+                underlineRect(document, line, run.startCol, run.endCol),
+                document,
+              ),
+              backgroundColor: run.color
+                ? styleCssColor(run.color)
+                : 'var(--ink)',
+            }}
+          />
+        ))}
+        {row.map((cell) => {
+          if (
+            cell.col === document.columns ||
+            cell.index === -1 ||
+            !cell.style?.dot ||
+            cell.content.trim() === ''
+          ) {
+            return null
+          }
+          return (
+            <div
+              key={`dot-${line}-${cell.col}`}
+              data-emphasis-dot=""
+              data-index={cell.index}
+              data-color={cell.style.color}
+              className={cn(
+                'pointer-events-none absolute rounded-full [print-color-adjust:exact]',
+                !cell.style.color && 'print:bg-black',
+              )}
+              style={{
+                ...rectStyle(
+                  emphasisDotRect(document, line, cell.col),
+                  document,
+                ),
+                backgroundColor: cell.style.color
+                  ? styleCssColor(cell.style.color)
+                  : 'var(--ink)',
+              }}
+            />
+          )
+        })}
+      </Fragment>
+    ))}
+  </Fragment>
+)
 
 interface CursorProps {
   document: DocumentStore

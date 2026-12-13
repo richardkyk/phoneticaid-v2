@@ -20,7 +20,7 @@ import {
   toggleUnderlineSelection,
 } from '@/lib/stores/piece-table-store'
 import { useProjectsStore } from '@/lib/stores/projects-store'
-import { Grid } from '@/components/grid'
+import { Grid, TextDecorations, TextHighlights } from '@/components/grid'
 import { handleEditorKeyDown } from '@/components/hidden-input'
 import { getAnalysis } from '@/lib/words'
 
@@ -671,13 +671,43 @@ describe('inline text formatting', () => {
     expect(styles()).toEqual([])
   })
 
-  it('renders styled spans in Grid with data attributes and CSS variable colors', () => {
+  it('toggles underline on Cmd/Ctrl+U via handleEditorKeyDown', () => {
+    load('你好世界', 10)
+    select([0, 0], [0, 2])
+
+    const preventDefault = vi.fn()
+    handleEditorKeyDown({
+      key: 'u',
+      metaKey: true,
+      ctrlKey: false,
+      shiftKey: false,
+      preventDefault,
+    } as unknown as KeyboardEvent)
+
+    expect(preventDefault).toHaveBeenCalledOnce()
+    expect(styles()).toEqual([{ start: 0, end: 2, underline: true }])
+
+    handleEditorKeyDown({
+      key: 'U',
+      metaKey: false,
+      ctrlKey: true,
+      shiftKey: false,
+      preventDefault,
+    } as unknown as KeyboardEvent)
+    expect(styles()).toEqual([])
+  })
+
+  it('renders styled spans in Grid alongside merged highlights, underlines, and emphasis dots', () => {
     ;(
       globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
     ).IS_REACT_ACT_ENVIRONMENT = true
     load('你好世界', 4)
     select([0, 0], [0, 2])
-    formatSelection({ bold: true, color: 'red' })
+    formatSelection({ bold: true, color: 'red', highlight: 'yellow' })
+    select([0, 0], [0, 3])
+    formatSelection({ underline: true })
+    select([0, 1], [0, 3])
+    formatSelection({ dot: true })
 
     const doc = useDocumentStore.getState()
     const pt = useProjectsStore.getState().getActiveProject().pt
@@ -690,32 +720,89 @@ describe('inline text formatting', () => {
     try {
       act(() => {
         root.render(
-          createElement(Grid, {
-            pageIndex: 0,
-            pageRows: layout.rows,
-            document: doc,
-            analysis,
-            hidden: null,
-            display: null,
-          }),
+          createElement(
+            'div',
+            null,
+            createElement(TextHighlights, {
+              document: doc,
+              pageRows: layout.rows,
+            }),
+            createElement(Grid, {
+              pageIndex: 0,
+              pageRows: layout.rows,
+              document: doc,
+              analysis,
+              hidden: null,
+              display: null,
+            }),
+            createElement(TextDecorations, {
+              document: doc,
+              pageRows: layout.rows,
+            }),
+          ),
         )
       })
 
       const cell0 = container.querySelector(
         '[data-index="0"] > span',
       ) as HTMLElement
+      const cell1 = container.querySelector(
+        '[data-index="1"] > span',
+      ) as HTMLElement
       const cell2 = container.querySelector(
         '[data-index="2"] > span',
       ) as HTMLElement
+      const cell3 = container.querySelector(
+        '[data-index="3"] > span',
+      ) as HTMLElement
       expect(cell0.dataset.bold).toBe('')
       expect(cell0.dataset.color).toBe('red')
+      expect(cell0.dataset.underline).toBe('')
+      expect(cell0.dataset.dot).toBeUndefined()
+      expect(cell0.dataset.highlight).toBe('yellow')
       expect(cell0.style.fontWeight).toBe('700')
       expect(cell0.style.color).toBe('var(--text-color-red)')
 
-      expect(cell2.dataset.bold).toBeUndefined()
-      expect(cell2.dataset.color).toBeUndefined()
-      expect(cell2.style.fontWeight).toBe('')
-      expect(cell2.style.color).toBe('')
+      expect(cell1.dataset.dot).toBe('')
+      expect(cell2.dataset.underline).toBe('')
+      expect(cell2.dataset.dot).toBe('')
+      expect(cell2.dataset.highlight).toBeUndefined()
+
+      expect(cell3.dataset.bold).toBeUndefined()
+      expect(cell3.dataset.underline).toBeUndefined()
+      expect(cell3.dataset.dot).toBeUndefined()
+      expect(cell3.dataset.color).toBeUndefined()
+      expect(cell3.dataset.highlight).toBeUndefined()
+
+      // Contiguous yellow highlight cells 0..1 merge into a single rect
+      const highlights = container.querySelectorAll<HTMLElement>(
+        '[data-text-highlight]',
+      )
+      expect(highlights).toHaveLength(1)
+      expect(highlights[0].dataset.textHighlight).toBe('yellow')
+      expect(highlights[0].style.backgroundColor).toBe(
+        'var(--highlight-color-yellow)',
+      )
+
+      // Underlines split when ink color changes: red (0..1) and default (2)
+      const underlines = container.querySelectorAll<HTMLElement>(
+        '[data-text-underline]',
+      )
+      expect(underlines).toHaveLength(2)
+      expect(underlines[0].style.backgroundColor).toBe('var(--text-color-red)')
+      expect(underlines[1].style.backgroundColor).toBe('var(--ink)')
+      expect(underlines[1].className).toContain('print:bg-black')
+
+      // Emphasis dots drawn individually for cells 1 (red) and 2 (default ink)
+      const dots = container.querySelectorAll<HTMLElement>(
+        '[data-emphasis-dot]',
+      )
+      expect(dots).toHaveLength(2)
+      expect(dots[0].dataset.index).toBe('1')
+      expect(dots[0].style.backgroundColor).toBe('var(--text-color-red)')
+      expect(dots[1].dataset.index).toBe('2')
+      expect(dots[1].style.backgroundColor).toBe('var(--ink)')
+      expect(dots[1].className).toContain('print:bg-black')
     } finally {
       act(() => root.unmount())
       container.remove()

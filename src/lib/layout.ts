@@ -1,5 +1,5 @@
 import { PieceTable } from './piece-table'
-import type { TextStyle } from './text-style'
+import type { HighlightColor, TextColor, TextStyle } from './text-style'
 import { clamp } from './utils'
 
 // The grid has `columns` cells per row for content, plus one extra (hidden)
@@ -200,4 +200,60 @@ export function paginate(layout: Layout, linesPerPage: number): Cell[][][] {
 
 export function comparePositions(a: Position, b: Position) {
   return a.index - b.index || a.virtual - b.virtual
+}
+
+export interface HighlightRowRun {
+  highlight: HighlightColor
+  startCol: number
+  endCol: number
+}
+
+export interface UnderlineRowRun {
+  color?: TextColor
+  startCol: number
+  endCol: number
+}
+
+// Merges contiguous styled cells in a row sharing the same highlight color.
+export function rowHighlightRuns(
+  row: ReadonlyArray<Cell>,
+  columns: number,
+): Array<HighlightRowRun> {
+  const runs: Array<HighlightRowRun> = []
+  for (const cell of row) {
+    if (cell.col === columns || cell.index === -1) continue
+    const highlight = cell.style?.highlight
+    if (!highlight) continue
+    const last = runs.at(-1)
+    if (last && last.highlight === highlight && last.endCol === cell.col - 1) {
+      last.endCol = cell.col
+    } else {
+      runs.push({ highlight, startCol: cell.col, endCol: cell.col })
+    }
+  }
+  return runs
+}
+
+// Merges contiguous underlined cells in a row sharing the same ink color.
+export function rowUnderlineRuns(
+  row: ReadonlyArray<Cell>,
+  columns: number,
+): Array<UnderlineRowRun> {
+  const runs: Array<UnderlineRowRun> = []
+  for (const cell of row) {
+    if (cell.col === columns || cell.index === -1) continue
+    if (!cell.style?.underline) continue
+    const color = cell.style.color
+    const last = runs.at(-1)
+    if (last && last.color === color && last.endCol === cell.col - 1) {
+      last.endCol = cell.col
+    } else {
+      runs.push({
+        ...(color ? { color } : {}),
+        startCol: cell.col,
+        endCol: cell.col,
+      })
+    }
+  }
+  return runs
 }

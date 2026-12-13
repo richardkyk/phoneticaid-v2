@@ -68,6 +68,16 @@ code {
   --text-color-green: #15803d;
   --text-color-amber: #b45309;
   --text-color-purple: #7e22ce;
+  --highlight-color-yellow: rgba(250, 204, 21, 0.34);
+  --highlight-color-red: rgba(248, 113, 113, 0.28);
+  --highlight-color-green: rgba(74, 222, 128, 0.28);
+  --highlight-color-blue: rgba(96, 165, 250, 0.28);
+  --highlight-color-purple: rgba(192, 132, 252, 0.28);
+  --highlight-swatch-yellow: #fde047;
+  --highlight-swatch-red: #fca5a5;
+  --highlight-swatch-green: #86efac;
+  --highlight-swatch-blue: #93c5fd;
+  --highlight-swatch-purple: #d8b4fe;
 }
 
 [data-theme='paper'] {
@@ -114,6 +124,16 @@ code {
   --text-color-green: #15803d;
   --text-color-amber: #b45309;
   --text-color-purple: #7e22ce;
+  --highlight-color-yellow: rgba(250, 204, 21, 0.34);
+  --highlight-color-red: rgba(248, 113, 113, 0.28);
+  --highlight-color-green: rgba(74, 222, 128, 0.28);
+  --highlight-color-blue: rgba(96, 165, 250, 0.28);
+  --highlight-color-purple: rgba(192, 132, 252, 0.28);
+  --highlight-swatch-yellow: #fde047;
+  --highlight-swatch-red: #fca5a5;
+  --highlight-swatch-green: #86efac;
+  --highlight-swatch-blue: #93c5fd;
+  --highlight-swatch-purple: #d8b4fe;
 }
 
 [data-theme='night'],
@@ -167,6 +187,16 @@ code {
   --text-color-green: #4ade80;
   --text-color-amber: #fbbf24;
   --text-color-purple: #c084fc;
+  --highlight-color-yellow: rgba(250, 204, 21, 0.26);
+  --highlight-color-red: rgba(248, 113, 113, 0.26);
+  --highlight-color-green: rgba(74, 222, 128, 0.24);
+  --highlight-color-blue: rgba(96, 165, 250, 0.26);
+  --highlight-color-purple: rgba(192, 132, 252, 0.26);
+  --highlight-swatch-yellow: #facc15;
+  --highlight-swatch-red: #f87171;
+  --highlight-swatch-green: #4ade80;
+  --highlight-swatch-blue: #60a5fa;
+  --highlight-swatch-purple: #c084fc;
 }
 
 @theme inline {
@@ -256,6 +286,11 @@ body {
     --text-color-green: #15803d;
     --text-color-amber: #b45309;
     --text-color-purple: #7e22ce;
+    --highlight-color-yellow: rgba(250, 204, 21, 0.34);
+    --highlight-color-red: rgba(248, 113, 113, 0.28);
+    --highlight-color-green: rgba(74, 222, 128, 0.28);
+    --highlight-color-blue: rgba(96, 165, 250, 0.28);
+    --highlight-color-purple: rgba(192, 132, 252, 0.28);
   }
   body > :not(#print-root) {
     display: none !important;
