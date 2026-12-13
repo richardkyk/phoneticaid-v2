@@ -1,20 +1,28 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import {
   AlertCircleIcon,
+  ArchiveIcon,
+  ArchiveRestoreIcon,
   CopyIcon,
   FileAudioIcon,
   Loader2Icon,
   MoreHorizontal,
   PlusIcon,
+  TagIcon,
   Trash2,
 } from 'lucide-react'
+import { toast } from 'sonner'
+import { collectTags, filterProjects } from '@/lib/project-organization'
+import type { ProjectView } from '@/lib/project-organization'
 import { useProjectsStore } from '@/lib/stores/projects-store'
 import type { Project } from '@/lib/stores/projects-store'
 import { getText } from '@/lib/piece-table'
 import { pageSize } from '@/lib/geometry'
+import { cn } from '@/lib/utils'
 import { Button } from './ui/button'
 import { AccountMenu } from './account-menu'
+import { EditTagsDialog } from './edit-tags-dialog'
 import { ImportTranscriptDialog } from './import-transcript-dialog'
 import {
   DropdownMenu,
@@ -51,6 +59,9 @@ export function ProjectsOverview() {
   const projects = useProjectsStore((state) => state.projects)
   const navigate = useNavigate()
   const [importOpen, setImportOpen] = useState(false)
+  const [view, setView] = useState<ProjectView>('active')
+  const [selectedTag, setSelectedTag] = useState<string | null>(null)
+  const [taggingProjectId, setTaggingProjectId] = useState<string | null>(null)
 
   const newProject = () => {
     const project = useProjectsStore.getState().addProject()
@@ -63,7 +74,31 @@ export function ProjectsOverview() {
     })
   }
 
-  const sorted = [...projects].sort((a, b) => b.lastUpdated - a.lastUpdated)
+  const activeCount = projects.filter((p) => !p.archived).length
+  const archivedCount = projects.length - activeCount
+  const viewTags = collectTags(projects, view)
+
+  useEffect(() => {
+    if (
+      selectedTag &&
+      !viewTags.some(
+        (entry) => entry.tag.toLowerCase() === selectedTag.toLowerCase(),
+      )
+    ) {
+      setSelectedTag(null)
+    }
+  }, [selectedTag, viewTags])
+
+  const filtered = filterProjects(projects, { view, tag: selectedTag })
+  const taggingProject = taggingProjectId
+    ? (projects.find((p) => p.id === taggingProjectId) ?? null)
+    : null
+
+  const toggleTagFilter = (tag: string) => {
+    setSelectedTag((prev) =>
+      prev && prev.toLowerCase() === tag.toLowerCase() ? null : tag,
+    )
+  }
 
   return (
     <div className="min-h-svh bg-[var(--canvas-bg)]">
@@ -87,39 +122,175 @@ export function ProjectsOverview() {
         </div>
       </header>
       <main className="mx-auto max-w-6xl p-6">
-        <h1 className="mb-4 text-lg font-medium">Projects</h1>
-        {sorted.length === 0 ? (
-          <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed bg-card p-12 text-sm text-muted-foreground shadow-2xs">
-            No projects yet
-            <div className="flex items-center gap-2">
+        <div className="mb-4 flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h1 className="text-lg font-medium">Projects</h1>
+            <div
+              role="tablist"
+              aria-label="Project status"
+              className="inline-flex items-center rounded-lg border bg-card p-0.5 text-xs shadow-2xs"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={view === 'active'}
+                onClick={() => {
+                  setView('active')
+                  setSelectedTag(null)
+                }}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 transition-colors',
+                  view === 'active'
+                    ? 'bg-accent font-medium text-foreground shadow-2xs'
+                    : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                Active
+                <span className="text-[11px] text-muted-foreground">
+                  {activeCount}
+                </span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={view === 'archived'}
+                onClick={() => {
+                  setView('archived')
+                  setSelectedTag(null)
+                }}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 transition-colors',
+                  view === 'archived'
+                    ? 'bg-accent font-medium text-foreground shadow-2xs'
+                    : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                Archived
+                <span className="text-[11px] text-muted-foreground">
+                  {archivedCount}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {viewTags.length > 0 && (
+            <div
+              role="group"
+              aria-label="Filter by tag"
+              className="flex flex-wrap items-center gap-1.5"
+            >
+              <button
+                type="button"
+                aria-pressed={selectedTag === null}
+                onClick={() => setSelectedTag(null)}
+                className={cn(
+                  'rounded-full border px-2.5 py-1 text-xs transition-colors',
+                  selectedTag === null
+                    ? 'border-[var(--brand)] bg-accent font-medium text-foreground'
+                    : 'border-input bg-card text-muted-foreground hover:text-foreground',
+                )}
+              >
+                All
+              </button>
+              {viewTags.map(({ tag, count }) => {
+                const active =
+                  selectedTag !== null &&
+                  selectedTag.toLowerCase() === tag.toLowerCase()
+                return (
+                  <button
+                    key={tag}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => toggleTagFilter(tag)}
+                    className={cn(
+                      'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors',
+                      active
+                        ? 'border-[var(--brand)] bg-accent font-medium text-foreground'
+                        : 'border-input bg-card text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    <span>{tag}</span>
+                    <span className="text-[11px] text-muted-foreground">
+                      {count}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </div>
+
+        {filtered.length === 0 ? (
+          selectedTag ? (
+            <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed bg-card p-12 text-sm text-muted-foreground shadow-2xs">
+              No projects tagged &ldquo;{selectedTag}&rdquo;
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setImportOpen(true)}
+                onClick={() => setSelectedTag(null)}
               >
-                <FileAudioIcon />
-                Import
-              </Button>
-              <Button size="sm" onClick={newProject}>
-                <PlusIcon />
-                New project
+                Show all
               </Button>
             </div>
-          </div>
+          ) : view === 'archived' ? (
+            <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed bg-card p-12 text-sm text-muted-foreground shadow-2xs">
+              No archived projects
+            </div>
+          ) : (
+            <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed bg-card p-12 text-sm text-muted-foreground shadow-2xs">
+              No projects yet
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setImportOpen(true)}
+                >
+                  <FileAudioIcon />
+                  Import
+                </Button>
+                <Button size="sm" onClick={newProject}>
+                  <PlusIcon />
+                  New project
+                </Button>
+              </div>
+            </div>
+          )
         ) : (
           <div className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-4">
-            {sorted.map((project) => (
-              <ProjectCard key={project.id} project={project} />
+            {filtered.map((project) => (
+              <ProjectCard
+                key={project.id}
+                project={project}
+                selectedTag={selectedTag}
+                onToggleTag={toggleTagFilter}
+                onEditTags={setTaggingProjectId}
+              />
             ))}
           </div>
         )}
       </main>
       <ImportTranscriptDialog open={importOpen} onOpenChange={setImportOpen} />
+      <EditTagsDialog
+        project={taggingProject}
+        onOpenChange={(open) => {
+          if (!open) setTaggingProjectId(null)
+        }}
+      />
     </div>
   )
 }
 
-function ProjectCard({ project }: { project: Project }) {
+function ProjectCard({
+  project,
+  selectedTag,
+  onToggleTag,
+  onEditTags,
+}: {
+  project: Project
+  selectedTag: string | null
+  onToggleTag: (tag: string) => void
+  onEditTags: (id: string) => void
+}) {
   const page = pageSize(project.doc)
   const text = getText(project.pt, 0, 200)
   const importJob = project.importJob
@@ -127,6 +298,28 @@ function ProjectCard({ project }: { project: Project }) {
     importJob?.status === 'queued' || importJob?.status === 'running'
   const isImportFailed = importJob?.status === 'failed'
   const stageLabel = importJob?.stageDetail || 'Transcribing...'
+  const tags = project.tags ?? []
+  const visibleTags = tags.slice(0, 3)
+  const extraTagCount = tags.length - visibleTags.length
+
+  const toggleArchive = () => {
+    const nextArchived = !project.archived
+    useProjectsStore.getState().setProjectArchived(project.id, nextArchived)
+    toast(
+      nextArchived
+        ? `Archived "${project.title}"`
+        : `Restored "${project.title}"`,
+      {
+        action: {
+          label: 'Undo',
+          onClick: () =>
+            useProjectsStore
+              .getState()
+              .setProjectArchived(project.id, !nextArchived),
+        },
+      },
+    )
+  }
 
   return (
     <div className="group relative overflow-hidden rounded-xl border bg-card shadow-xs transition-shadow hover:shadow-md">
@@ -165,58 +358,121 @@ function ProjectCard({ project }: { project: Project }) {
             )}
           </div>
         </div>
-        <div className="border-t px-3 py-2 pr-10">
-          <div className="truncate text-sm font-medium">{project.title}</div>
-          {isImporting ? (
-            <div className="truncate text-xs text-muted-foreground">
-              {stageLabel}
-            </div>
-          ) : isImportFailed ? (
-            <div
-              className="truncate text-xs text-destructive"
-              title={importJob.error}
-            >
-              {importJob.error || 'Import failed'}
-            </div>
-          ) : (
-            <div className="text-xs text-muted-foreground">
-              Edited {timeAgo(project.lastUpdated)}
-            </div>
-          )}
-        </div>
       </Link>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="absolute right-2 bottom-2.5"
-            title="More"
+      <div className="border-t px-3 py-2">
+        <div className="flex items-start justify-between gap-2">
+          <Link
+            to="/projects/$projectId"
+            params={{ projectId: project.id }}
+            replace
+            className="min-w-0 flex-1"
           >
-            <MoreHorizontal />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-40">
-          <DropdownMenuItem
-            onClick={() =>
-              useProjectsStore.getState().duplicateProject(project.id)
-            }
-          >
-            <CopyIcon className="text-muted-foreground" />
-            Duplicate
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onClick={() => {
-              if (window.confirm(`Delete "${project.title}"?`)) {
-                useProjectsStore.getState().deleteProject(project.id)
-              }
-            }}
-          >
-            <Trash2 className="text-muted-foreground" />
-            Delete project
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+            <div className="truncate text-sm font-medium">{project.title}</div>
+            {isImporting ? (
+              <div className="truncate text-xs text-muted-foreground">
+                {stageLabel}
+              </div>
+            ) : isImportFailed ? (
+              <div
+                className="truncate text-xs text-destructive"
+                title={importJob.error}
+              >
+                {importJob.error || 'Import failed'}
+              </div>
+            ) : (
+              <div className="text-xs text-muted-foreground">
+                Edited {timeAgo(project.lastUpdated)}
+              </div>
+            )}
+          </Link>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="-mr-1 shrink-0"
+                title="More"
+              >
+                <MoreHorizontal />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-40">
+              <DropdownMenuItem onSelect={() => onEditTags(project.id)}>
+                <TagIcon className="text-muted-foreground" />
+                Edit tags
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={toggleArchive}>
+                {project.archived ? (
+                  <>
+                    <ArchiveRestoreIcon className="text-muted-foreground" />
+                    Unarchive
+                  </>
+                ) : (
+                  <>
+                    <ArchiveIcon className="text-muted-foreground" />
+                    Archive
+                  </>
+                )}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() =>
+                  useProjectsStore.getState().duplicateProject(project.id)
+                }
+              >
+                <CopyIcon className="text-muted-foreground" />
+                Duplicate
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => {
+                  if (window.confirm(`Delete "${project.title}"?`)) {
+                    useProjectsStore.getState().deleteProject(project.id)
+                  }
+                }}
+              >
+                <Trash2 className="text-muted-foreground" />
+                Delete project
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+
+        {visibleTags.length > 0 && (
+          <div className="mt-2 flex flex-wrap items-center gap-1">
+            {visibleTags.map((tag) => {
+              const active =
+                selectedTag !== null &&
+                selectedTag.toLowerCase() === tag.toLowerCase()
+              return (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    onToggleTag(tag)
+                  }}
+                  className={cn(
+                    'max-w-full truncate rounded-full border px-2 py-0.5 text-[11px] leading-tight transition-colors',
+                    active
+                      ? 'border-[var(--brand)] bg-accent font-medium text-foreground'
+                      : 'border-input bg-muted/50 text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  {tag}
+                </button>
+              )
+            })}
+            {extraTagCount > 0 && (
+              <span
+                title={tags.slice(3).join(', ')}
+                className="rounded-full border border-transparent bg-muted/50 px-1.5 py-0.5 text-[11px] leading-tight text-muted-foreground"
+              >
+                +{extraTagCount}
+              </span>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   )
 }

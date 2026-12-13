@@ -1,5 +1,6 @@
 import { createServerFn } from '@tanstack/react-start'
 import z from 'zod'
+import { MAX_TAG_LENGTH, MAX_TAGS_PER_PROJECT } from '../project-organization'
 import { HIGHLIGHT_COLORS, TEXT_COLORS } from '../text-style'
 import {
   projectImportJobSchema,
@@ -26,6 +27,11 @@ const ProjectDataSchema = z.object({
   pickedReadings: z.record(z.string(), z.any()).optional(),
   source: projectSourceSchema.optional(),
   importJob: projectImportJobSchema.optional(),
+  tags: z
+    .array(z.string().max(MAX_TAG_LENGTH))
+    .max(MAX_TAGS_PER_PROJECT)
+    .optional(),
+  archived: z.boolean().optional(),
 })
 
 const SyncedProjectSchema = z.object({

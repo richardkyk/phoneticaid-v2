@@ -414,9 +414,14 @@ function ProjectSwitcher() {
   const navigate = useNavigate()
   const [importOpen, setImportOpen] = useState(false)
 
-  const recent = [...projects]
+  const activeProject = projects.find((p) => p.id === activeId)
+  const recentActive = projects
+    .filter((p) => !p.archived)
     .sort((a, b) => b.lastUpdated - a.lastUpdated)
     .slice(0, RECENT_PROJECTS)
+  const recent = activeProject?.archived
+    ? [activeProject, ...recentActive.slice(0, RECENT_PROJECTS - 1)]
+    : recentActive
 
   return (
     <>
@@ -438,8 +443,13 @@ function ProjectSwitcher() {
                 replace
               >
                 <span className="truncate">{project.title}</span>
+                {project.archived && (
+                  <span className="ml-1 shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">
+                    Archived
+                  </span>
+                )}
                 {project.id === activeId && (
-                  <CheckIcon className="ml-auto size-4" />
+                  <CheckIcon className="ml-auto size-4 shrink-0" />
                 )}
               </Link>
             </DropdownMenuItem>

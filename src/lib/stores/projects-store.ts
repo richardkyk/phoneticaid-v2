@@ -13,6 +13,7 @@ import { useTranslateStore } from './translate-store'
 import { getAnalysis } from '../words'
 import type { ChosenReadings } from '../words'
 import { useLexiconStore } from '../hsk'
+import { normalizeTags } from '../project-organization'
 import type { SyncedProject } from '../sync/functions'
 import { cancelTranscriptionJob } from '../transcribe/client'
 import type { ProjectImportJob, ProjectSource } from '../transcribe/types'
@@ -32,6 +33,8 @@ export interface NewProjectInput {
   text?: string
   source?: ProjectSource
   importJob?: ProjectImportJob
+  tags?: Array<string>
+  archived?: boolean
 }
 
 export interface AddProjectOptions {
@@ -39,7 +42,7 @@ export interface AddProjectOptions {
 }
 
 export type ProjectPatch = Partial<
-  Pick<Project, 'title' | 'pt' | 'source' | 'importJob'>
+  Pick<Project, 'title' | 'pt' | 'source' | 'importJob' | 'tags' | 'archived'>
 >
 
 export interface Project {
@@ -55,6 +58,8 @@ export interface Project {
   source?: ProjectSource
   // active or failed background transcription job (cleared when done)
   importJob?: ProjectImportJob
+  tags?: Array<string>
+  archived?: boolean
   lastUpdated: number
 }
 
@@ -75,6 +80,8 @@ interface MultiProjectState {
     options?: AddProjectOptions,
   ) => Project
   updateProject: (id: string, patch: ProjectPatch) => void
+  setProjectTags: (id: string, tags: Array<string>) => void
+  setProjectArchived: (id: string, archived: boolean) => void
   // copies a project's text and settings into a new project
   duplicateProject: (id: string) => Project | undefined
   deleteProject: (id: string) => void
@@ -145,6 +152,7 @@ export const useProjectsStore = create<MultiProjectState>()(
       addProject: (initial, options) => {
         const nextProjectCount = get().projectCount + 1
         const title = initial?.title?.trim() || `Untitled #${nextProjectCount}`
+        const normalizedTags = initial?.tags ? normalizeTags(initial.tags) : []
         const newProject: Project = {
           id: newId(),
           title,
@@ -152,6 +160,8 @@ export const useProjectsStore = create<MultiProjectState>()(
           doc: defaultDocumentState(),
           ...(initial?.source ? { source: initial.source } : {}),
           ...(initial?.importJob ? { importJob: initial.importJob } : {}),
+          ...(normalizedTags.length > 0 ? { tags: normalizedTags } : {}),
+          ...(initial?.archived ? { archived: true } : {}),
           lastUpdated: Date.now(),
         }
         set({
@@ -180,6 +190,12 @@ export const useProjectsStore = create<MultiProjectState>()(
             if ('source' in patch && patch.source === undefined) {
               delete next.source
             }
+            if ('tags' in patch && patch.tags === undefined) {
+              delete next.tags
+            }
+            if ('archived' in patch && patch.archived === undefined) {
+              delete next.archived
+            }
             return next
           }),
         })
@@ -191,6 +207,17 @@ export const useProjectsStore = create<MultiProjectState>()(
             useHistoryStore.getState().forgetProject(id)
           }
         }
+      },
+      setProjectTags: (id, tags) => {
+        const normalized = normalizeTags(tags)
+        get().updateProject(id, {
+          tags: normalized.length > 0 ? normalized : undefined,
+        })
+      },
+      setProjectArchived: (id, archived) => {
+        get().updateProject(id, {
+          archived: archived ? true : undefined,
+        })
       },
       duplicateProject: (id) => {
         const project = get().projects.find((p) => p.id === id)
@@ -209,6 +236,7 @@ export const useProjectsStore = create<MultiProjectState>()(
           ...(project.source
             ? { source: structuredClone(project.source) }
             : {}),
+          ...(project.tags?.length ? { tags: [...project.tags] } : {}),
           lastUpdated: Date.now(),
         }
         set({
@@ -275,6 +303,9 @@ export const useProjectsStore = create<MultiProjectState>()(
             }
           }
 
+          const syncedTags = remote.data.tags
+            ? normalizeTags(remote.data.tags)
+            : []
           const project: Project = {
             id: remote.id,
             title: remote.data.title,
@@ -291,6 +322,8 @@ export const useProjectsStore = create<MultiProjectState>()(
             ...(remote.data.importJob
               ? { importJob: remote.data.importJob }
               : {}),
+            ...(syncedTags.length > 0 ? { tags: syncedTags } : {}),
+            ...(remote.data.archived === true ? { archived: true } : {}),
             lastUpdated: remote.updatedAt,
           }
           delete deleted[remote.id]
