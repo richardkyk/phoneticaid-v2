@@ -3,6 +3,7 @@ import { toast } from 'sonner'
 import { createPieceTable } from '@/lib/piece-table'
 import { useProjectsStore } from '@/lib/stores/projects-store'
 import { getTranscriptionJob } from '@/lib/transcribe/client'
+import { formatDisplayImportError } from '@/lib/transcribe/errors'
 
 const POLL_INTERVAL_MS = 2000
 
@@ -105,7 +106,7 @@ export function ImportJobPoller() {
               const error =
                 snapshot.status === 'cancelled'
                   ? 'Import was cancelled.'
-                  : snapshot.error || 'Transcription failed.'
+                  : formatDisplayImportError(snapshot.error)
               useProjectsStore.getState().updateProject(project.id, {
                 importJob: {
                   ...latest.importJob,

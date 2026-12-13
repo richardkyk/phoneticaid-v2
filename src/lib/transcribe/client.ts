@@ -118,6 +118,24 @@ export async function cancelTranscriptionJob(jobId: string): Promise<void> {
   }
 }
 
+export async function retryTranscriptionJob(
+  jobId: string,
+  signal?: AbortSignal,
+): Promise<ImportJobSnapshot | null> {
+  const res = await fetch(
+    `/api/transcribe/jobs/${encodeURIComponent(jobId)}/retry`,
+    {
+      method: 'POST',
+      signal,
+    },
+  )
+  if (res.status === 404) return null
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res))
+  }
+  return (await res.json()) as ImportJobSnapshot
+}
+
 export async function streamTranscription(
   input: TranscribeInput,
   options?: StreamTranscriptionOptions,

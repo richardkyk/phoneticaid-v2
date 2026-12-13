@@ -9,6 +9,7 @@ import {
   Loader2Icon,
   MoreHorizontal,
   PlusIcon,
+  RotateCwIcon,
   TagIcon,
   Trash2,
 } from 'lucide-react'
@@ -17,6 +18,8 @@ import { collectTags, filterProjects } from '@/lib/project-organization'
 import type { ProjectView } from '@/lib/project-organization'
 import { useProjectsStore } from '@/lib/stores/projects-store'
 import type { Project } from '@/lib/stores/projects-store'
+import { formatDisplayImportError } from '@/lib/transcribe/errors'
+import { retryProjectImport } from '@/lib/transcribe/retry'
 import { getText } from '@/lib/piece-table'
 import { pageSize } from '@/lib/geometry'
 import { cn } from '@/lib/utils'
@@ -298,12 +301,32 @@ function ProjectCard({
     importJob?.status === 'queued' || importJob?.status === 'running'
   const isImportFailed = importJob?.status === 'failed'
   const stageLabel = importJob?.stageDetail || 'Transcribing...'
+  const displayImportError = isImportFailed
+    ? formatDisplayImportError(importJob.error)
+    : undefined
+  const [retrying, setRetrying] = useState(false)
   const tags = project.tags ?? []
   const primaryTag =
     (selectedTag
       ? tags.find((t) => t.toLowerCase() === selectedTag.toLowerCase())
       : undefined) ?? tags[0]
   const extraTagCount = tags.length > 1 ? tags.length - 1 : 0
+
+  const handleRetry = async () => {
+    if (retrying) return
+    setRetrying(true)
+    try {
+      await retryProjectImport(project)
+    } catch (err) {
+      toast.error(
+        formatDisplayImportError(
+          err instanceof Error ? err.message : undefined,
+        ),
+      )
+    } finally {
+      setRetrying(false)
+    }
+  }
 
   const toggleArchive = () => {
     const nextArchived = !project.archived
@@ -384,6 +407,17 @@ function ProjectCard({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-40">
+              {isImportFailed && (
+                <DropdownMenuItem
+                  disabled={retrying}
+                  onSelect={() => {
+                    void handleRetry()
+                  }}
+                >
+                  <RotateCwIcon className="text-muted-foreground" />
+                  Retry import
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem onSelect={() => onEditTags(project.id)}>
                 <TagIcon className="text-muted-foreground" />
                 Edit tags
@@ -437,9 +471,9 @@ function ProjectCard({
             ) : isImportFailed ? (
               <div
                 className="truncate text-xs text-destructive"
-                title={importJob.error}
+                title={displayImportError}
               >
-                {importJob.error || 'Import failed'}
+                {displayImportError}
               </div>
             ) : (
               <div className="truncate text-xs text-muted-foreground">
@@ -447,6 +481,20 @@ function ProjectCard({
               </div>
             )}
           </Link>
+
+          {isImportFailed && (
+            <button
+              type="button"
+              disabled={retrying}
+              onClick={() => void handleRetry()}
+              className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50"
+            >
+              <RotateCwIcon
+                className={cn('size-3', retrying && 'animate-spin')}
+              />
+              Retry
+            </button>
+          )}
 
           {primaryTag && (
             <div className="flex shrink-0 items-center gap-1">

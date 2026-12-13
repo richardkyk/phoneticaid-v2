@@ -8,9 +8,18 @@ import { useProjectsStore } from '@/lib/stores/projects-store'
 import {
   cancelTranscriptionJob,
   getTranscriptionJob,
+  retryTranscriptionJob,
   startTranscriptionJob,
   streamTranscription,
 } from '@/lib/transcribe/client'
+import {
+  TRANSCRIBE_ERROR_MESSAGES,
+  UserFacingTranscribeError,
+  formatDisplayImportError,
+  toUserFacingTranscribeError,
+} from '@/lib/transcribe/errors'
+import { retryProjectImport } from '@/lib/transcribe/retry'
+import { transcribeYouTubeWithGemini } from '@/lib/transcribe/worker'
 import {
   PUNCTUATION_SYSTEM_PROMPT,
   acceptCleanedTranscript,
@@ -42,6 +51,8 @@ import {
 } from '@/lib/transcribe/youtube'
 
 vi.mock('@/lib/sync/functions', () => ({ sync: vi.fn() }))
+vi.mock('@/lib/translate/server', () => ({ serverProviders: {} }))
+vi.mock('@/env', () => ({ env: { GEMINI_API_KEY: 'test-gemini-key' } }))
 
 describe('parseYouTubeVideoId', () => {
   it('extracts 11-char IDs from supported YouTube URL formats', () => {
@@ -936,5 +947,391 @@ describe('background transcription job client helpers', () => {
     ).rejects.toThrow('Audio file exceeds 24 MB')
 
     fetchSpy.mockRestore()
+  })
+
+  it('retries a job via POST /retry and returns null on 404', async () => {
+    const retriedSnapshot: ImportJobSnapshot = {
+      ...sampleSnapshot,
+      status: 'queued',
+      stage: 'fetching',
+      stageDetail: 'Retrying YouTube import',
+    }
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(retriedSnapshot), {
+          status: 202,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'Transcription job not found' }), {
+          status: 404,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+
+    const retried = await retryTranscriptionJob(sampleSnapshot.jobId)
+    expect(retried).toEqual(retriedSnapshot)
+    expect(fetchSpy).toHaveBeenNthCalledWith(
+      1,
+      `/api/transcribe/jobs/${sampleSnapshot.jobId}/retry`,
+      expect.objectContaining({ method: 'POST' }),
+    )
+
+    const expired = await retryTranscriptionJob(sampleSnapshot.jobId)
+    expect(expired).toBeNull()
+
+    fetchSpy.mockRestore()
+  })
+})
+
+describe('transcribe error sanitization', () => {
+  it('maps upstream provider errors to clean user-facing sentences without raw JSON or model names', () => {
+    const raw503 =
+      'Gemini transcription failed: gemini-3.8-flash (503): { "error": { "code": 503, "message": "This model is currently experiencing high demand.", "status": "UNAVAILABLE" } }'
+    const msg503 = toUserFacingTranscribeError(new Error(raw503))
+    expect(msg503).toBe(TRANSCRIBE_ERROR_MESSAGES.busy)
+    expect(msg503).not.toMatch(/gemini|503|\{/i)
+
+    expect(
+      toUserFacingTranscribeError(
+        new Error(
+          'OpenAI Whisper failed (429): {"error":{"type":"rate_limit_error"}}',
+        ),
+      ),
+    ).toBe(TRANSCRIBE_ERROR_MESSAGES.rateLimit)
+
+    expect(
+      toUserFacingTranscribeError(
+        new Error(
+          'Gemini transcription failed: gemini-3.8-flash (401): bad key',
+        ),
+      ),
+    ).toBe(TRANSCRIBE_ERROR_MESSAGES.unavailable)
+
+    expect(
+      toUserFacingTranscribeError(
+        new Error('OpenAI Whisper failed (403): forbidden'),
+      ),
+    ).toBe(TRANSCRIBE_ERROR_MESSAGES.unavailable)
+
+    expect(
+      toUserFacingTranscribeError(new Error('Audio exceeds the 24 MB limit.')),
+    ).toBe(TRANSCRIBE_ERROR_MESSAGES.tooLarge)
+
+    expect(
+      toUserFacingTranscribeError(
+        new Error(
+          'This YouTube video is unavailable (Private video). You can upload an audio file directly instead.',
+        ),
+      ),
+    ).toBe(TRANSCRIBE_ERROR_MESSAGES.videoAccess)
+
+    expect(
+      toUserFacingTranscribeError(new DOMException('Aborted', 'AbortError')),
+    ).toBe(TRANSCRIBE_ERROR_MESSAGES.timeout)
+
+    const captionMsg =
+      'No Chinese captions were found for this video. Try "Auto" or "Transcribe audio" instead.'
+    expect(toUserFacingTranscribeError(new Error(captionMsg))).toBe(captionMsg)
+
+    const userFacing = new UserFacingTranscribeError(
+      'Uploaded audio expired. Please import the file again.',
+    )
+    expect(toUserFacingTranscribeError(userFacing)).toBe(userFacing.message)
+
+    const unknownRaw =
+      'Gemini transcription failed: gemini-3.8-flash (400): { "error": { "message": "internal" } }'
+    expect(toUserFacingTranscribeError(new Error(unknownRaw))).toBe(
+      TRANSCRIBE_ERROR_MESSAGES.generic,
+    )
+  })
+
+  it('sanitizes persisted errors idempotently in formatDisplayImportError', () => {
+    const rawPersisted =
+      'Gemini transcription failed: gemini-3.8-flash (503): { "error": { "code": 503, "status": "UNAVAILABLE" } }'
+    expect(formatDisplayImportError(rawPersisted)).toBe(
+      TRANSCRIBE_ERROR_MESSAGES.busy,
+    )
+
+    for (const canonical of Object.values(TRANSCRIBE_ERROR_MESSAGES)) {
+      expect(formatDisplayImportError(canonical)).toBe(canonical)
+    }
+
+    expect(formatDisplayImportError('Import was cancelled.')).toBe(
+      'Import was cancelled.',
+    )
+    expect(
+      formatDisplayImportError(
+        'Uploaded audio expired. Please import the file again.',
+      ),
+    ).toBe('Uploaded audio expired. Please import the file again.')
+    expect(formatDisplayImportError(undefined)).toBe(
+      TRANSCRIBE_ERROR_MESSAGES.generic,
+    )
+  })
+})
+
+describe('retryProjectImport', () => {
+  beforeEach(() => {
+    useHistoryStore.setState({ past: [], future: [], inactive: {} })
+    useProjectsStore.setState({
+      projectCount: 0,
+      projects: [],
+      activeId: '',
+      deleted: {},
+    })
+  })
+
+  it('reuses the Durable Object retry endpoint and updates the project in place', async () => {
+    const project = useProjectsStore.getState().addProject({
+      title: '测试播客',
+      text: '',
+      importJob: {
+        jobId: '11111111-2222-3333-4444-555555555555',
+        status: 'failed',
+        error: TRANSCRIBE_ERROR_MESSAGES.busy,
+        kind: 'youtube',
+        url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        language: 'zh',
+        mode: 'audio',
+        cleanPunctuation: false,
+      },
+    })
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          jobId: '11111111-2222-3333-4444-555555555555',
+          status: 'queued',
+          stage: 'fetching',
+          stageDetail: 'Retrying YouTube import',
+          title: '测试播客',
+          kind: 'youtube',
+          url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+          language: 'zh',
+          updatedAt: 1700000001000,
+        } satisfies ImportJobSnapshot),
+        { status: 202, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+
+    await retryProjectImport(project)
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    expect(fetchSpy).toHaveBeenCalledWith(
+      '/api/transcribe/jobs/11111111-2222-3333-4444-555555555555/retry',
+      expect.objectContaining({ method: 'POST' }),
+    )
+    const projects = useProjectsStore.getState().projects
+    expect(projects).toHaveLength(1)
+    expect(projects[0].id).toBe(project.id)
+    expect(projects[0].importJob).toEqual({
+      jobId: '11111111-2222-3333-4444-555555555555',
+      status: 'queued',
+      stage: 'fetching',
+      stageDetail: 'Retrying YouTube import',
+      kind: 'youtube',
+      url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      language: 'zh',
+      mode: 'audio',
+      cleanPunctuation: false,
+    })
+
+    fetchSpy.mockRestore()
+  })
+
+  it('starts a fresh YouTube job when the original DO job has expired without duplicating the project', async () => {
+    const project = useProjectsStore.getState().addProject({
+      title: '过期视频',
+      text: '',
+      importJob: {
+        jobId: '11111111-2222-3333-4444-555555555555',
+        status: 'failed',
+        error: TRANSCRIBE_ERROR_MESSAGES.busy,
+        kind: 'youtube',
+        url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        language: 'zh',
+        mode: 'captions',
+        cleanPunctuation: false,
+      },
+    })
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'Transcription job not found' }), {
+          status: 404,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            jobId: '99999999-8888-7777-6666-555555555555',
+            status: 'queued',
+            stage: 'fetching',
+            stageDetail: 'Queued YouTube import',
+            title: '过期视频',
+            kind: 'youtube',
+            url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+            language: 'zh',
+            updatedAt: 1700000002000,
+          } satisfies ImportJobSnapshot),
+          { status: 202, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+
+    await retryProjectImport(project)
+
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
+    expect(fetchSpy).toHaveBeenNthCalledWith(
+      2,
+      '/api/transcribe/jobs',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+          language: 'zh',
+          mode: 'captions',
+          cleanPunctuation: false,
+        }),
+      }),
+    )
+
+    const projects = useProjectsStore.getState().projects
+    expect(projects).toHaveLength(1)
+    expect(projects[0].id).toBe(project.id)
+    expect(projects[0].importJob?.jobId).toBe(
+      '99999999-8888-7777-6666-555555555555',
+    )
+    expect(projects[0].importJob?.status).toBe('queued')
+    expect(projects[0].importJob?.error).toBeUndefined()
+
+    fetchSpy.mockRestore()
+  })
+
+  it('throws a clear message when an expired audio job cannot be retried', async () => {
+    const project = useProjectsStore.getState().addProject({
+      title: '录音',
+      text: '',
+      importJob: {
+        jobId: '22222222-2222-3333-4444-555555555555',
+        status: 'failed',
+        error: TRANSCRIBE_ERROR_MESSAGES.generic,
+        kind: 'audio',
+        language: 'zh',
+      },
+    })
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: 'Transcription job not found' }), {
+        status: 404,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+
+    await expect(retryProjectImport(project)).rejects.toThrow(
+      'Uploaded audio expired. Please import the file again.',
+    )
+
+    fetchSpy.mockRestore()
+  })
+})
+
+describe('transcribeYouTubeWithGemini resilience', () => {
+  it('retries once on transient 503 and falls back to gemini-3.5-flash-lite', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ error: { code: 503, status: 'UNAVAILABLE' } }),
+          { status: 503 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ error: { code: 503, status: 'UNAVAILABLE' } }),
+          { status: 503 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        segments: [
+                          { startSec: 0, endSec: 2, text: '你好世界。' },
+                        ],
+                      }),
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+
+    try {
+      const result = await transcribeYouTubeWithGemini(
+        'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        'zh',
+        undefined,
+        0,
+      )
+      expect(result.provider).toBe('gemini-3.5-flash-lite')
+      expect(result.segments).toEqual([
+        { startMs: 0, endMs: 2000, text: '你好世界。' },
+      ])
+      expect(fetchSpy).toHaveBeenCalledTimes(3)
+      expect(String(fetchSpy.mock.calls[0][0])).toContain('gemini-3.8-flash')
+      expect(String(fetchSpy.mock.calls[1][0])).toContain('gemini-3.8-flash')
+      expect(String(fetchSpy.mock.calls[2][0])).toContain(
+        'gemini-3.5-flash-lite',
+      )
+    } finally {
+      fetchSpy.mockRestore()
+      errorSpy.mockRestore()
+    }
+  })
+
+  it('throws a sanitized UserFacingTranscribeError when all Gemini models fail with 503', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              code: 503,
+              message: 'This model is currently experiencing high demand.',
+              status: 'UNAVAILABLE',
+            },
+          }),
+          { status: 503 },
+        ),
+    )
+
+    try {
+      await expect(
+        transcribeYouTubeWithGemini(
+          'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+          'zh',
+          undefined,
+          0,
+        ),
+      ).rejects.toThrow(TRANSCRIBE_ERROR_MESSAGES.busy)
+      expect(fetchSpy).toHaveBeenCalledTimes(4)
+    } finally {
+      fetchSpy.mockRestore()
+      errorSpy.mockRestore()
+    }
   })
 })

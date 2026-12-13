@@ -1,7 +1,12 @@
 import { DurableObject } from 'cloudflare:workers'
+import {
+  UserFacingTranscribeError,
+  toUserFacingTranscribeError,
+} from './errors'
 import type {
   EnabledTranscribeLanguage,
   ImportJobSnapshot,
+  ImportJobStatus,
   TranscribeEvent,
   TranscribeMode,
   TranscribeStage,
@@ -127,6 +132,15 @@ export class TranscribeJob extends DurableObject<Env> {
     return out
   }
 
+  private hasAudioBytes(): boolean {
+    const rows = this.ctx.storage.sql
+      .exec<{
+        total: number
+      }>('select coalesce(sum(length(data)), 0) as total from audio_chunk')
+      .toArray()
+    return (rows[0]?.total ?? 0) > 0
+  }
+
   async start(
     jobId: string,
     payload: TranscribeJobPayload,
@@ -225,6 +239,41 @@ export class TranscribeJob extends DurableObject<Env> {
     return cancelled
   }
 
+  async retry(): Promise<ImportJobSnapshot | null> {
+    const meta = this.readMeta()
+    if (!meta) return null
+
+    const { payload, snapshot } = meta
+    if (
+      snapshot.status === 'queued' ||
+      snapshot.status === 'running' ||
+      snapshot.status === 'done'
+    ) {
+      return snapshot
+    }
+
+    if (payload.kind === 'audio' && !this.hasAudioBytes()) {
+      return null
+    }
+
+    const retried: ImportJobSnapshot = {
+      ...snapshot,
+      status: 'queued',
+      stage: payload.kind === 'youtube' ? 'fetching' : 'transcribing',
+      stageDetail:
+        payload.kind === 'youtube'
+          ? 'Retrying YouTube import'
+          : 'Retrying audio transcription',
+      error: undefined,
+      result: undefined,
+      updatedAt: Date.now(),
+    }
+
+    this.writeSnapshot(retried)
+    await this.ctx.storage.setAlarm(Date.now() + 50)
+    return retried
+  }
+
   override async alarm(): Promise<void> {
     const meta = this.readMeta()
     if (!meta) return
@@ -259,6 +308,8 @@ export class TranscribeJob extends DurableObject<Env> {
       this.writeSnapshot(current)
     }
 
+    let finalStatus: ImportJobStatus = 'failed'
+
     try {
       const result =
         payload.kind === 'youtube'
@@ -277,7 +328,9 @@ export class TranscribeJob extends DurableObject<Env> {
           : await (async () => {
               const bytes = this.readAudioBytes()
               if (bytes.byteLength === 0) {
-                throw new Error('Uploaded audio data was unavailable')
+                throw new UserFacingTranscribeError(
+                  'Uploaded audio expired. Please import the file again.',
+                )
               }
               return runAudioPipeline(
                 {
@@ -294,7 +347,10 @@ export class TranscribeJob extends DurableObject<Env> {
               )
             })()
 
-      if (this.isCancelled()) return
+      if (this.isCancelled()) {
+        finalStatus = 'cancelled'
+        return
+      }
 
       const doneSnapshot: ImportJobSnapshot = {
         ...current,
@@ -307,10 +363,14 @@ export class TranscribeJob extends DurableObject<Env> {
         updatedAt: Date.now(),
       }
       this.writeSnapshot(doneSnapshot)
+      finalStatus = 'done'
     } catch (err) {
-      if (this.isCancelled()) return
-      const message =
-        err instanceof Error ? err.message : 'Transcription failed'
+      if (this.isCancelled()) {
+        finalStatus = 'cancelled'
+        return
+      }
+      console.error('[transcribe-job] failed', snapshot.jobId, err)
+      const message = toUserFacingTranscribeError(err)
       const failedSnapshot: ImportJobSnapshot = {
         ...current,
         status: 'failed',
@@ -320,8 +380,11 @@ export class TranscribeJob extends DurableObject<Env> {
         updatedAt: Date.now(),
       }
       this.writeSnapshot(failedSnapshot)
+      finalStatus = 'failed'
     } finally {
-      this.ctx.storage.sql.exec('delete from audio_chunk')
+      if (finalStatus === 'done' || finalStatus === 'cancelled') {
+        this.ctx.storage.sql.exec('delete from audio_chunk')
+      }
       await this.ctx.storage.setAlarm(Date.now() + JOB_TTL_MS)
     }
   }
@@ -398,4 +461,24 @@ export async function handleTranscribeJobById(
   }
 
   return jsonError('Method not allowed', 405)
+}
+
+export async function handleTranscribeJobRetry(
+  request: Request,
+  jobId: string,
+  cfEnv: Env,
+): Promise<Response> {
+  if (request.method !== 'POST') {
+    return jsonError('Method not allowed', 405)
+  }
+  if (!UUID_RE.test(jobId)) {
+    return jsonError('Invalid transcription job ID', 400)
+  }
+
+  const stub = cfEnv.TRANSCRIBE_JOB.get(cfEnv.TRANSCRIBE_JOB.idFromName(jobId))
+  const snapshot = await stub.retry()
+  if (!snapshot) {
+    return jsonError('Transcription job not found', 404)
+  }
+  return jsonResponse(snapshot, 202)
 }

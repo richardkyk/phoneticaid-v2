@@ -5,10 +5,13 @@ import { Button } from '@/components/ui/button'
 import { Drawer, DrawerContent, DrawerTitle } from '@/components/ui/drawer'
 import { useProjectsStore } from '@/lib/stores/projects-store'
 import { useUiStore } from '@/lib/stores/ui-store'
+import { formatDisplayImportError } from '@/lib/transcribe/errors'
+import { retryProjectImport } from '@/lib/transcribe/retry'
 import { Link, createFileRoute, redirect } from '@tanstack/react-router'
 import { useIsMobile } from '@/hooks/use-mobile'
-import { AlertCircleIcon, Loader2Icon } from 'lucide-react'
+import { AlertCircleIcon, Loader2Icon, RotateCwIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { toast } from 'sonner'
 
 // A project's workspace
 export const Route = createFileRoute('/projects/$projectId')({
@@ -28,10 +31,28 @@ function Workspace() {
   const narrow = useIsMobile()
   const settingsOpen = useUiStore((state) => state.settingsOpen)
   const drawerOpen = useUiStore((state) => state.settingsDrawerOpen)
-  const importJob = useProjectsStore(
-    (state) => state.projects.find((p) => p.id === state.activeId)?.importJob,
+  const project = useProjectsStore((state) =>
+    state.projects.find((p) => p.id === state.activeId),
   )
+  const importJob = project?.importJob
+  const [retrying, setRetrying] = useState(false)
   const [drawerEl, setDrawerEl] = useState<HTMLDivElement | null>(null)
+
+  const handleRetry = async () => {
+    if (!project || retrying) return
+    setRetrying(true)
+    try {
+      await retryProjectImport(project)
+    } catch (err) {
+      toast.error(
+        formatDisplayImportError(
+          err instanceof Error ? err.message : undefined,
+        ),
+      )
+    } finally {
+      setRetrying(false)
+    }
+  }
   // the drawer's only on narrow screens, and taps on the pages only close it
   // while it's open
   useEffect(() => {
@@ -133,13 +154,21 @@ function Workspace() {
                 Import failed
               </div>
               <p className="max-w-sm text-xs text-muted-foreground">
-                {importJob.error || 'Transcription failed.'}
+                {formatDisplayImportError(importJob.error)}
               </p>
-              <Button variant="outline" size="sm" asChild className="mt-1">
-                <Link to="/" replace>
-                  All projects
-                </Link>
-              </Button>
+              <div className="mt-1 flex items-center gap-2">
+                <Button size="sm" disabled={retrying} onClick={handleRetry}>
+                  <RotateCwIcon
+                    className={retrying ? 'animate-spin' : undefined}
+                  />
+                  Retry
+                </Button>
+                <Button variant="outline" size="sm" asChild>
+                  <Link to="/" replace>
+                    All projects
+                  </Link>
+                </Button>
+              </div>
             </div>
           ) : (
             <Document />

@@ -4,6 +4,7 @@ import { getAuth } from './lib/auth'
 import { handlePdfExport } from './lib/pdf-worker'
 import {
   handleTranscribeJobById,
+  handleTranscribeJobRetry,
   handleTranscribeJobs,
 } from './lib/transcribe/job'
 import { handleTranscribe } from './lib/transcribe/worker'
@@ -33,9 +34,15 @@ export default createServerEntry({
       return handleTranscribeJobs(request, env)
     }
     if (pathname.startsWith(TRANSCRIBE_JOBS_PREFIX)) {
-      const jobId = pathname.slice(TRANSCRIBE_JOBS_PREFIX.length)
-      if (!jobId.includes('/')) {
-        return handleTranscribeJobById(request, jobId, env)
+      const rest = pathname.slice(TRANSCRIBE_JOBS_PREFIX.length)
+      if (!rest.includes('/')) {
+        return handleTranscribeJobById(request, rest, env)
+      }
+      if (rest.endsWith('/retry')) {
+        const jobId = rest.slice(0, -'/retry'.length)
+        if (!jobId.includes('/')) {
+          return handleTranscribeJobRetry(request, jobId, env)
+        }
       }
     }
     if (pathname === SYNC_SOCKET) {

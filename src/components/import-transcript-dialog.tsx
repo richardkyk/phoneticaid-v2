@@ -187,6 +187,8 @@ export function ImportTranscriptDialog({
             kind: snapshot.kind,
             url: snapshot.url,
             language: snapshot.language,
+            ...(snapshot.kind === 'youtube' ? { mode } : {}),
+            cleanPunctuation,
           },
         },
         { activate: false },

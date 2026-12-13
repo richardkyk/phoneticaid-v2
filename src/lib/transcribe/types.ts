@@ -128,6 +128,8 @@ export interface ProjectImportJob {
   kind: 'youtube' | 'audio'
   url?: string
   language: TranscribeLanguage
+  mode?: TranscribeMode
+  cleanPunctuation?: boolean
 }
 
 export interface ImportJobSnapshot {
@@ -178,6 +180,8 @@ export const projectImportJobSchema = z.object({
   kind: z.enum(['youtube', 'audio']),
   url: z.string().max(2048).optional(),
   language: z.enum(TRANSCRIBE_LANGUAGES),
+  mode: z.enum(TRANSCRIBE_MODES).optional(),
+  cleanPunctuation: z.boolean().optional(),
 })
 
 export const youtubeRequestSchema = z.object({

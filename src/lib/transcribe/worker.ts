@@ -2,6 +2,11 @@ import { env } from '@/env'
 import { providers } from '@/lib/translate/providers'
 import { serverProviders } from '@/lib/translate/server'
 import {
+  TRANSCRIBE_ERROR_MESSAGES,
+  UserFacingTranscribeError,
+  toUserFacingTranscribeError,
+} from './errors'
+import {
   PUNCTUATION_SYSTEM_PROMPT,
   acceptCleanedTranscript,
   assembleTranscript,
@@ -571,6 +576,34 @@ const GEMINI_TRANSCRIBE_MODELS = [
   'gemini-3.5-flash-lite',
 ] as const
 
+const TRANSIENT_GEMINI_STATUSES = new Set([429, 500, 502, 503, 504])
+const GEMINI_RETRY_DELAY_MS = 1500
+
+function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(
+      signal.reason instanceof Error
+        ? signal.reason
+        : new DOMException('Aborted', 'AbortError'),
+    )
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(
+        signal?.reason instanceof Error
+          ? signal.reason
+          : new DOMException('Aborted', 'AbortError'),
+      )
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
 const GEMINI_SEGMENT_GENERATION_CONFIG = {
   mediaResolution: 'MEDIA_RESOLUTION_LOW',
   responseMimeType: 'application/json',
@@ -594,10 +627,11 @@ const GEMINI_SEGMENT_GENERATION_CONFIG = {
   },
 } as const
 
-async function transcribeYouTubeWithGemini(
+export async function transcribeYouTubeWithGemini(
   url: string,
   language: TranscribeLanguage,
   signal?: AbortSignal,
+  retryDelayMs = GEMINI_RETRY_DELAY_MS,
 ): Promise<{
   segments?: Array<RawSegment>
   plainText?: string
@@ -644,22 +678,49 @@ async function transcribeYouTubeWithGemini(
       },
     )
 
+  const requestWithRetry = async (
+    model: string,
+    structured: boolean,
+  ): Promise<Response> => {
+    let res = await requestModel(model, structured)
+    if (TRANSIENT_GEMINI_STATUSES.has(res.status)) {
+      const detail = await res.text().catch(() => '')
+      console.error(
+        `[transcribe] Gemini transient error on ${model} (${res.status}), retrying once`,
+        detail.slice(0, 500),
+      )
+      await sleepWithSignal(retryDelayMs, signal)
+      res = await requestModel(model, structured)
+    }
+    return res
+  }
+
   for (const model of GEMINI_TRANSCRIBE_MODELS) {
     let usedStructured = true
-    let res = await requestModel(model, true)
+    let res = await requestWithRetry(model, true)
 
     if (res.status === 400) {
       usedStructured = false
-      res = await requestModel(model, false)
+      res = await requestWithRetry(model, false)
     }
 
     if (!res.ok) {
       const detail = await res.text().catch(() => '')
+      console.error(
+        `[transcribe] Gemini model ${model} failed (${res.status})`,
+        detail.slice(0, 500),
+      )
       errors.push(
         `${model} (${res.status})${detail ? `: ${detail.slice(0, 200)}` : ''}`,
       )
-      if (res.status === 404) continue
-      throw new Error(`Gemini transcription failed: ${errors.join('; ')}`)
+      if (res.status === 404 || TRANSIENT_GEMINI_STATUSES.has(res.status)) {
+        continue
+      }
+      const rawErr = new Error(
+        `Gemini transcription failed: ${errors.join('; ')}`,
+      )
+      console.error('[transcribe] Gemini transcription failed', rawErr.message)
+      throw new UserFacingTranscribeError(toUserFacingTranscribeError(rawErr))
     }
 
     const json = (await res.json()) as {
@@ -674,6 +735,7 @@ async function transcribeYouTubeWithGemini(
       .trim()
 
     if (!rawText) {
+      console.error(`[transcribe] Gemini model ${model} returned empty text`)
       errors.push(`${model}: empty transcript`)
       continue
     }
@@ -685,7 +747,9 @@ async function transcribeYouTubeWithGemini(
     return { plainText: rawText, provider: model }
   }
 
-  throw new Error(`Gemini transcription failed: ${errors.join('; ')}`)
+  const rawErr = new Error(`Gemini transcription failed: ${errors.join('; ')}`)
+  console.error('[transcribe] Gemini transcription failed', rawErr.message)
+  throw new UserFacingTranscribeError(toUserFacingTranscribeError(rawErr))
 }
 
 function splitForPunctuation(text: string, maxChars: number): Array<string> {
@@ -895,14 +959,14 @@ export async function runYouTubePipeline(
     }
 
     if (input.mode === 'captions') {
-      throw new Error(
+      throw new UserFacingTranscribeError(
         `No ${langLabel} captions were found for this video. Try "Auto" or "Transcribe audio" instead.`,
       )
     }
   }
 
   const audioFormat = selectAudioFormat(adaptiveFormats, MAX_AUDIO_BYTES)
-  let audioFailureReason: string | null = null
+  let audioFailureError: unknown = null
 
   if (audioFormat?.url) {
     emit({
@@ -944,12 +1008,13 @@ export async function runYouTubePipeline(
       })
     } catch (err) {
       if (signal?.aborted) throw err
+      console.error('[transcribe] YouTube audio track path failed', err)
       if (err instanceof AudioTooLargeError) {
-        audioFailureReason =
-          'This video audio track exceeds the 24 MB limit. Try a shorter clip or upload a trimmed audio file.'
+        audioFailureError = new UserFacingTranscribeError(
+          TRANSCRIBE_ERROR_MESSAGES.tooLarge,
+        )
       } else {
-        audioFailureReason =
-          err instanceof Error ? err.message : 'Audio download failed'
+        audioFailureError = err
       }
     }
   }
@@ -980,8 +1045,8 @@ export async function runYouTubePipeline(
     })
   }
 
-  if (audioFailureReason) {
-    throw new Error(audioFailureReason)
+  if (audioFailureError) {
+    throw audioFailureError
   }
 
   const hasOversizedAudio = adaptiveFormats.some(
@@ -990,24 +1055,27 @@ export async function runYouTubePipeline(
       Number(f.contentLength ?? 0) > MAX_AUDIO_BYTES,
   )
   if (hasOversizedAudio) {
-    throw new Error(
-      'This video audio exceeds the 24 MB limit. Try a shorter video or upload a trimmed audio file directly.',
-    )
+    throw new UserFacingTranscribeError(TRANSCRIBE_ERROR_MESSAGES.tooLarge)
   }
   if (playabilityStatus && playabilityStatus !== 'OK') {
-    throw new Error(
-      `This YouTube video is unavailable (${playabilityReason ?? playabilityStatus}). You can upload an audio file directly instead.`,
+    console.error(
+      '[transcribe] YouTube video unplayable',
+      input.videoId,
+      playabilityStatus,
+      playabilityReason,
     )
+    throw new UserFacingTranscribeError(TRANSCRIBE_ERROR_MESSAGES.videoAccess)
   }
   if (playerError) {
-    throw new Error(
-      `Could not load this YouTube video (${playerError}). You can upload an audio file directly instead.`,
+    console.error(
+      '[transcribe] YouTube player lookup failed',
+      input.videoId,
+      playerError,
     )
+    throw new Error(playerError)
   }
 
-  throw new Error(
-    'Could not access captions or a downloadable audio stream for this video (it may be restricted or age-gated). You can upload an audio file directly instead.',
-  )
+  throw new UserFacingTranscribeError(TRANSCRIBE_ERROR_MESSAGES.videoAccess)
 }
 
 export async function runAudioPipeline(
@@ -1077,9 +1145,8 @@ export async function handleTranscribe(
         emit({ type: 'result', result })
       } catch (err) {
         if (!request.signal.aborted) {
-          const message =
-            err instanceof Error ? err.message : 'Transcription failed'
-          emit({ type: 'error', message })
+          console.error('[transcribe] stream failed', err)
+          emit({ type: 'error', message: toUserFacingTranscribeError(err) })
         }
       } finally {
         if (!closed) {
