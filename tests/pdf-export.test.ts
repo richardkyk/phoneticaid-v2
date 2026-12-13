@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { createPieceTable } from '@/lib/piece-table'
 import type { PieceTable } from '@/lib/piece-table'
+import { TEXT_COLOR_META } from '@/lib/text-style'
 import { getLayout } from '@/lib/layout'
 import { parseLexicon } from '@/lib/hsk'
 import { getAnalysis } from '@/lib/words'
@@ -126,6 +128,42 @@ describe('buildPdfExportPayload', () => {
     expect(payload.pages[0].pinyins).toEqual([])
     expect(payload.pages[0].wordGroups).toEqual([])
   })
+
+  it('includes bold and color attributes on styled characters only', () => {
+    const pt = createPieceTable('你好世界', [
+      { start: 0, end: 1, bold: true },
+      { start: 1, end: 2, color: 'blue' },
+      { start: 2, end: 3, bold: true, color: 'red' },
+    ])
+    const doc = makeDocument()
+    const layout = getLayout(pt, doc.columns)
+    const analysis = getAnalysis(pt, lexicon)
+
+    const payload = buildPdfExportPayload(
+      'Styled',
+      doc,
+      layout,
+      analysis,
+      null,
+      null,
+    )
+
+    expect(pdfExportRequestSchema.parse(payload)).toEqual(payload)
+    expect(payload.pages[0].chars[0]).toMatchObject({ text: '你', bold: true })
+    expect(payload.pages[0].chars[0].color).toBeUndefined()
+    expect(payload.pages[0].chars[1]).toMatchObject({
+      text: '好',
+      color: 'blue',
+    })
+    expect(payload.pages[0].chars[1].bold).toBeUndefined()
+    expect(payload.pages[0].chars[2]).toMatchObject({
+      text: '世',
+      bold: true,
+      color: 'red',
+    })
+    expect(payload.pages[0].chars[3].bold).toBeUndefined()
+    expect(payload.pages[0].chars[3].color).toBeUndefined()
+  })
 })
 
 describe('buildPrintHtml & escaping', () => {
@@ -163,6 +201,49 @@ describe('buildPrintHtml & escaping', () => {
     expect(escapeHtml(`a & "b" 'c' <d>`)).toBe(
       'a &amp; &quot;b&quot; &#39;c&#39; &lt;d&gt;',
     )
+  })
+
+  it('emits inline font-weight and printHex color styles for styled characters', () => {
+    const html = buildPrintHtml(
+      {
+        title: 'Styled',
+        pageWidthMm: 210,
+        pageHeightMm: 297,
+        fontSizeMm: 10,
+        pinyinSizeMm: 4,
+        vertical: false,
+        pages: [
+          {
+            wordGroups: [],
+            pinyins: [],
+            chars: [
+              { x: 15, y: 15, w: 10, h: 10, text: '你', bold: true },
+              { x: 26, y: 15, w: 10, h: 10, text: '好', color: 'green' },
+              {
+                x: 37,
+                y: 15,
+                w: 10,
+                h: 10,
+                text: '世',
+                bold: true,
+                color: 'purple',
+              },
+              { x: 48, y: 15, w: 10, h: 10, text: '界' },
+            ],
+          },
+        ],
+      },
+      'https://example.com',
+    )
+
+    expect(html).toContain('<span style="font-weight:700;">你</span>')
+    expect(html).toContain(
+      `<span style="color:${TEXT_COLOR_META.green.printHex};">好</span>`,
+    )
+    expect(html).toContain(
+      `<span style="font-weight:700;color:${TEXT_COLOR_META.purple.printHex};">世</span>`,
+    )
+    expect(html).toContain('<span>界</span>')
   })
 })
 

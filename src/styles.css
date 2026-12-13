@@ -63,6 +63,11 @@ code {
   --brand: #1f7a63;
   --word-group-bg: rgba(31, 122, 99, 0.09);
   --selection-bg: rgba(31, 122, 99, 0.22);
+  --text-color-red: #b91c1c;
+  --text-color-blue: #1d4ed8;
+  --text-color-green: #15803d;
+  --text-color-amber: #b45309;
+  --text-color-purple: #7e22ce;
 }
 
 [data-theme='paper'] {
@@ -104,6 +109,11 @@ code {
   --brand: #1f7a63;
   --word-group-bg: rgba(31, 122, 99, 0.08);
   --selection-bg: rgba(31, 122, 99, 0.2);
+  --text-color-red: #b91c1c;
+  --text-color-blue: #1d4ed8;
+  --text-color-green: #15803d;
+  --text-color-amber: #b45309;
+  --text-color-purple: #7e22ce;
 }
 
 [data-theme='night'],
@@ -152,6 +162,11 @@ code {
   --brand: #34b892;
   --word-group-bg: rgba(52, 184, 146, 0.13);
   --selection-bg: rgba(52, 184, 146, 0.26);
+  --text-color-red: #f87171;
+  --text-color-blue: #60a5fa;
+  --text-color-green: #4ade80;
+  --text-color-amber: #fbbf24;
+  --text-color-purple: #c084fc;
 }
 
 @theme inline {
@@ -236,12 +251,19 @@ body {
     --cell-outline: transparent;
     --margin-guide: transparent;
     --word-group-bg: rgba(31, 122, 99, 0.1);
+    --text-color-red: #b91c1c;
+    --text-color-blue: #1d4ed8;
+    --text-color-green: #15803d;
+    --text-color-amber: #b45309;
+    --text-color-purple: #7e22ce;
   }
   body > :not(#print-root) {
     display: none !important;
   }
   #print-root {
     display: block;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
   #print-root > [data-page]:not(:last-child) {
     break-after: page;

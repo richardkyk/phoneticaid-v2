@@ -3,6 +3,7 @@ import { charRect, isVertical, pinyinRect, spanRect } from '@/lib/geometry'
 import type { GeometrySettings } from '@/lib/geometry'
 import { paginate } from '@/lib/layout'
 import type { Cell, Layout } from '@/lib/layout'
+import { TEXT_COLOR_META, TEXT_COLORS } from '@/lib/text-style'
 import type { TextAnalysis } from '@/lib/words'
 
 const rectMmSchema = z.object({
@@ -14,6 +15,8 @@ const rectMmSchema = z.object({
 
 const textItemSchema = rectMmSchema.extend({
   text: z.string().max(64),
+  bold: z.boolean().optional(),
+  color: z.enum(TEXT_COLORS).optional(),
 })
 
 const pageSchema = z.object({
@@ -124,6 +127,8 @@ export function buildPdfExportPayload(
             w: roundMm(cRect.width),
             h: roundMm(cRect.height),
             text: content,
+            ...(cell.style?.bold ? { bold: true } : {}),
+            ...(cell.style?.color ? { color: cell.style.color } : {}),
           })
         }
       }
@@ -205,10 +210,13 @@ export function buildPrintHtml(
         )
         .join('')
       const chars = page.chars
-        .map(
-          (c) =>
-            `<div class="ch" style="left:${c.x}mm;top:${c.y}mm;width:${c.w}mm;height:${c.h}mm"><span>${escapeHtml(c.text)}</span></div>`,
-        )
+        .map((c) => {
+          const spanStyle =
+            (c.bold ? 'font-weight:700;' : '') +
+            (c.color ? `color:${TEXT_COLOR_META[c.color].printHex};` : '')
+          const spanAttr = spanStyle ? ` style="${spanStyle}"` : ''
+          return `<div class="ch" style="left:${c.x}mm;top:${c.y}mm;width:${c.w}mm;height:${c.h}mm"><span${spanAttr}>${escapeHtml(c.text)}</span></div>`
+        })
         .join('')
       return `<section class="page">${groups}${pinyins}${chars}</section>`
     })

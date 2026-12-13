@@ -10,6 +10,7 @@ import {
   spanRect,
 } from '@/lib/geometry'
 import type { Rect } from '@/lib/geometry'
+import { styleCssColor } from '@/lib/text-style'
 import { cn } from '@/lib/utils'
 import type { TextAnalysis } from '@/lib/words'
 
@@ -113,8 +114,14 @@ export const Grid = (props: GridProps) => {
               >
                 <span
                   className="font-chinese"
+                  data-bold={cell.style?.bold ? '' : undefined}
+                  data-color={cell.style?.color}
                   style={{
                     fontSize: `${document.fontSize * document.mmY}px`,
+                    fontWeight: cell.style?.bold ? 700 : undefined,
+                    color: cell.style?.color
+                      ? styleCssColor(cell.style.color)
+                      : undefined,
                     // use the font's vertical forms (e.g. punctuation sits top
                     // right), keeping every character upright
                     writingMode: vertical ? 'vertical-rl' : undefined,

@@ -10,6 +10,7 @@ import {
   positionToGrid,
 } from '../layout'
 import type { CaretMove } from '../geometry'
+import type { TextStyle } from '../text-style'
 import { caretWorldRect } from '../popover'
 import { useCameraStore } from './camera-store'
 
@@ -40,6 +41,7 @@ interface CursorStoreActions {
   selectRange: (start: number, end: number, scroll?: boolean) => void
   resetSelection: () => void
   setTouchSelection: (touchSelection: boolean) => void
+  setPendingStyle: (style: TextStyle | null) => void
   reset: () => void
   focus: () => void
   setFocused: (focused: boolean) => void
@@ -55,6 +57,8 @@ type CursorStoreState = Position &
     selectionEnd: Position | null
     // whether the selection was made with a finger, which gives it handles
     touchSelection: boolean
+    // explicit style override for the next typed character at the caret
+    pendingStyle: TextStyle | null
   }
 
 export const useCursorStore = create<CursorStoreState>((set, get) => ({
@@ -64,6 +68,7 @@ export const useCursorStore = create<CursorStoreState>((set, get) => ({
   selectionStart: null,
   selectionEnd: null,
   touchSelection: false,
+  pendingStyle: null,
 
   getPosition: () => ({
     index: get().index,
@@ -71,7 +76,12 @@ export const useCursorStore = create<CursorStoreState>((set, get) => ({
     affinity: get().affinity,
   }),
   setCursor: (pos: Position, scroll = true) => {
-    set({ index: pos.index, virtual: pos.virtual, affinity: pos.affinity })
+    set({
+      index: pos.index,
+      virtual: pos.virtual,
+      affinity: pos.affinity,
+      pendingStyle: null,
+    })
     if (!scroll) return
     // need to wait for next frame incase the cursor jumps to the next page
     setTimeout(() => {
@@ -157,7 +167,7 @@ export const useCursorStore = create<CursorStoreState>((set, get) => ({
     ) {
       return
     }
-    set({ [key]: pos })
+    set({ [key]: pos, pendingStyle: null })
   },
   selectRange: (start, end, scroll = true) => {
     const selectionEnd = {
@@ -168,6 +178,7 @@ export const useCursorStore = create<CursorStoreState>((set, get) => ({
     set({
       selectionStart: { index: start, virtual: 0, affinity: 'downstream' },
       selectionEnd,
+      pendingStyle: null,
     })
     get().setCursor(selectionEnd, scroll)
   },
@@ -181,6 +192,7 @@ export const useCursorStore = create<CursorStoreState>((set, get) => ({
         layout.lines.length - 1,
         layout.columns,
       ),
+      pendingStyle: null,
     })
   },
   reset: () => {
@@ -189,6 +201,7 @@ export const useCursorStore = create<CursorStoreState>((set, get) => ({
       selectionStart: null,
       selectionEnd: null,
       touchSelection: false,
+      pendingStyle: null,
     })
   },
   setFocused: (focused: boolean) => set({ focused }),
@@ -196,6 +209,7 @@ export const useCursorStore = create<CursorStoreState>((set, get) => ({
     set({ selectionStart: null, selectionEnd: null, touchSelection: false })
   },
   setTouchSelection: (touchSelection) => set({ touchSelection }),
+  setPendingStyle: (pendingStyle) => set({ pendingStyle }),
 }))
 
 // The selection, re-rendering when either end moves

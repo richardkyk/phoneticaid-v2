@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach } from 'vitest'
-import { getText } from '@/lib/piece-table'
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { extractStyleRuns, getText } from '@/lib/piece-table'
 import { positionToGrid } from '@/lib/layout'
 import { currentLayout, useCursorStore } from '@/lib/stores/cursor-store'
 import { useDocumentStore } from '@/lib/stores/document-store'
@@ -8,9 +10,16 @@ import { useHistoryStore } from '@/lib/stores/history-store'
 import {
   deleteAtCursor,
   extractSelection,
+  formatSelection,
+  getActiveTextStyle,
   insertAtCursor,
+  setColorSelection,
+  toggleBoldSelection,
 } from '@/lib/stores/piece-table-store'
 import { useProjectsStore } from '@/lib/stores/projects-store'
+import { Grid } from '@/components/grid'
+import { handleEditorKeyDown } from '@/components/hidden-input'
+import { getAnalysis } from '@/lib/words'
 
 const cursor = () => useCursorStore.getState()
 const history = () => useHistoryStore.getState()
@@ -450,5 +459,215 @@ describe('per-project history', () => {
     projects().setActiveProject(a.id)
     projects().deleteProject(b.id)
     expect(projects().activeId).toBe(a.id)
+  })
+})
+
+describe('inline text formatting', () => {
+  const styles = () =>
+    extractStyleRuns(useProjectsStore.getState().getActiveProject().pt)
+
+  it('formats a selection, keeps selection active across bold + color, and supports undo/redo', () => {
+    load('你好世界', 10)
+    select([0, 0], [0, 2])
+
+    toggleBoldSelection()
+    expect(styles()).toEqual([{ start: 0, end: 2, bold: true }])
+    expect(cursor().getSelection()?.start.index).toBe(0)
+    expect(cursor().getSelection()?.end.index).toBe(2)
+
+    setColorSelection('red')
+    expect(styles()).toEqual([{ start: 0, end: 2, bold: true, color: 'red' }])
+    expect(cursor().getSelection()?.end.index).toBe(2)
+
+    // no-op color does not push another undo step
+    const pastLen = history().past.length
+    setColorSelection('red')
+    expect(history().past).toHaveLength(pastLen)
+
+    history().undo()
+    expect(styles()).toEqual([{ start: 0, end: 2, bold: true }])
+    expect(cursor().getSelection()?.start.index).toBe(0)
+    expect(cursor().getSelection()?.end.index).toBe(2)
+
+    history().undo()
+    expect(styles()).toEqual([])
+
+    history().redo()
+    history().redo()
+    expect(styles()).toEqual([{ start: 0, end: 2, bold: true, color: 'red' }])
+
+    // toggling bold when allBold is true turns bold off while preserving color
+    toggleBoldSelection()
+    expect(styles()).toEqual([{ start: 0, end: 2, color: 'red' }])
+
+    setColorSelection(null)
+    expect(styles()).toEqual([])
+  })
+
+  it('handles pendingStyle at caret, virtual padding, and cursor movement reset', () => {
+    load('你好', 10)
+    click(0, 2)
+    toggleBoldSelection()
+    setColorSelection('blue')
+
+    const active = getActiveTextStyle(
+      useProjectsStore.getState().getActiveProject().pt,
+      cursor().getSelection(),
+      cursor().index,
+      cursor().pendingStyle,
+    )
+    expect(active).toEqual({ bold: true, color: 'blue' })
+
+    type('世')
+    expect(text()).toBe('你好世')
+    expect(styles()).toEqual([{ start: 2, end: 3, bold: true, color: 'blue' }])
+    expect(cursor().pendingStyle).toBeNull()
+
+    // continuing to type inherits bold+blue
+    type('界')
+    expect(styles()).toEqual([{ start: 2, end: 4, bold: true, color: 'blue' }])
+
+    // toggling bold off and clearing color sets pendingStyle to {} (explicitly unstyled)
+    toggleBoldSelection()
+    setColorSelection(null)
+    expect(cursor().pendingStyle).toEqual({})
+    type('！')
+    expect(styles()).toEqual([{ start: 2, end: 4, bold: true, color: 'blue' }])
+
+    // moving cursor clears pendingStyle
+    toggleBoldSelection()
+    expect(cursor().pendingStyle).toEqual({ bold: true })
+    click(0, 0)
+    expect(cursor().pendingStyle).toBeNull()
+
+    // virtual padding spaces are unstyled while typed text gets pendingStyle
+    click(0, 7)
+    setColorSelection('green')
+    type('X')
+    expect(text()).toBe('你好世界！  X')
+    expect(styles()).toEqual([
+      { start: 2, end: 4, bold: true, color: 'blue' },
+      { start: 7, end: 8, color: 'green' },
+    ])
+  })
+
+  it('inherits the first replaced character style when typing over a selection', () => {
+    load('abcd', 10)
+    select([0, 0], [0, 2])
+    toggleBoldSelection()
+
+    // replacing unstyled 'cd' right after bold 'ab' stays unstyled
+    select([0, 2], [0, 4])
+    type('Z')
+    expect(text()).toBe('abZ')
+    expect(styles()).toEqual([{ start: 0, end: 2, bold: true }])
+
+    // replacing bold 'b' + unstyled 'Z' inherits 'b' (bold)
+    select([0, 1], [0, 3])
+    type('Y')
+    expect(text()).toBe('aY')
+    expect(styles()).toEqual([{ start: 0, end: 2, bold: true }])
+  })
+
+  it('reports mixed colors across partially styled selections', () => {
+    load('abcd', 10)
+    select([0, 0], [0, 2])
+    setColorSelection('red')
+    select([0, 0], [0, 4])
+
+    const pt = useProjectsStore.getState().getActiveProject().pt
+    expect(
+      getActiveTextStyle(pt, cursor().getSelection(), cursor().index, null),
+    ).toEqual({ bold: false, color: 'mixed' })
+
+    // bold on mixed bold selection applies bold to all
+    select([0, 0], [0, 2])
+    toggleBoldSelection()
+    select([0, 0], [0, 4])
+    toggleBoldSelection()
+    expect(styles()).toEqual([
+      { start: 0, end: 2, bold: true, color: 'red' },
+      { start: 2, end: 4, bold: true },
+    ])
+  })
+
+  it('toggles bold on Cmd/Ctrl+B via handleEditorKeyDown', () => {
+    load('你好世界', 10)
+    select([0, 0], [0, 2])
+
+    const preventDefault = vi.fn()
+    handleEditorKeyDown({
+      key: 'b',
+      metaKey: true,
+      ctrlKey: false,
+      shiftKey: false,
+      preventDefault,
+    } as unknown as KeyboardEvent)
+
+    expect(preventDefault).toHaveBeenCalledOnce()
+    expect(styles()).toEqual([{ start: 0, end: 2, bold: true }])
+
+    handleEditorKeyDown({
+      key: 'B',
+      metaKey: false,
+      ctrlKey: true,
+      shiftKey: false,
+      preventDefault,
+    } as unknown as KeyboardEvent)
+    expect(styles()).toEqual([])
+  })
+
+  it('renders styled spans in Grid with data attributes and CSS variable colors', () => {
+    ;(
+      globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+    ).IS_REACT_ACT_ENVIRONMENT = true
+    load('你好世界', 4)
+    select([0, 0], [0, 2])
+    formatSelection({ bold: true, color: 'red' })
+
+    const doc = useDocumentStore.getState()
+    const pt = useProjectsStore.getState().getActiveProject().pt
+    const layout = currentLayout()
+    const analysis = getAnalysis(pt, undefined)
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+
+    try {
+      act(() => {
+        root.render(
+          createElement(Grid, {
+            pageIndex: 0,
+            pageRows: layout.rows,
+            document: doc,
+            analysis,
+            hidden: null,
+            display: null,
+          }),
+        )
+      })
+
+      const cell0 = container.querySelector(
+        '[data-index="0"] > span',
+      ) as HTMLElement
+      const cell2 = container.querySelector(
+        '[data-index="2"] > span',
+      ) as HTMLElement
+      expect(cell0.dataset.bold).toBe('')
+      expect(cell0.dataset.color).toBe('red')
+      expect(cell0.style.fontWeight).toBe('700')
+      expect(cell0.style.color).toBe('var(--text-color-red)')
+
+      expect(cell2.dataset.bold).toBeUndefined()
+      expect(cell2.dataset.color).toBeUndefined()
+      expect(cell2.style.fontWeight).toBe('')
+      expect(cell2.style.color).toBe('')
+    } finally {
+      act(() => root.unmount())
+      container.remove()
+      ;(
+        globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+      ).IS_REACT_ACT_ENVIRONMENT = false
+    }
   })
 })

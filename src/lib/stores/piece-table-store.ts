@@ -1,6 +1,16 @@
-import { deleteRange, getText, insertText, PieceTable } from '../piece-table'
+import {
+  deleteRange,
+  formatRange,
+  getRangeStyleState,
+  getText,
+  insertText,
+  PieceTable,
+  styleAt,
+} from '../piece-table'
 import { normalisePosition, Position } from '../layout'
 import { toDisplayScript } from '../script'
+import { mergeStyle, normalizeStyle } from '../text-style'
+import type { TextColor, TextStyle, TextStylePatch } from '../text-style'
 import { currentLayout, useCursorStore } from './cursor-store'
 import { useDocumentStore } from './document-store'
 import { useHistoryStore } from './history-store'
@@ -39,6 +49,35 @@ function commit(
   useCursorStore.getState().setCursor(after)
 }
 
+export interface ActiveTextStyle {
+  bold: boolean
+  color: TextColor | null | 'mixed'
+}
+
+export function getActiveTextStyle(
+  pt: PieceTable,
+  selection: { start: Position; end: Position } | null,
+  cursorIndex: number,
+  pendingStyle: TextStyle | null,
+): ActiveTextStyle {
+  if (selection && selection.start.index < selection.end.index) {
+    const { allBold, commonColor } = getRangeStyleState(
+      pt,
+      selection.start.index,
+      selection.end.index,
+    )
+    return { bold: allBold, color: commonColor }
+  }
+  const style =
+    pendingStyle !== null
+      ? normalizeStyle(pendingStyle)
+      : styleAt(pt, cursorIndex)
+  return {
+    bold: Boolean(style?.bold),
+    color: style?.color ?? null,
+  }
+}
+
 export function extractSelection() {
   const selection = useCursorStore.getState().getSelection()
   if (!selection) return ''
@@ -65,6 +104,13 @@ export function insertAtCursor(text: string) {
 
   let at = normalisePosition(currentLayout(), before)
   const selection = cursor.getSelection()
+  const effectiveStyle =
+    cursor.pendingStyle !== null
+      ? (normalizeStyle(cursor.pendingStyle) ?? null)
+      : selection && selection.start.index < selection.end.index
+        ? (styleAt(originalPt, selection.start.index + 1) ?? null)
+        : undefined
+
   if (selection) {
     deleteRange(pt, selection.start.index, selection.end.index)
     at = selection.start
@@ -73,13 +119,77 @@ export function insertAtCursor(text: string) {
   // typing past the end of a line fills the gap with spaces, a newline
   // just breaks the line where the text ends
   const padding = text === '\n' ? '' : ' '.repeat(at.virtual)
-  insertText(pt, at.index, padding + text)
+  if (padding.length > 0) {
+    insertText(pt, at.index, padding, null)
+  }
+  insertText(pt, at.index + padding.length, text, effectiveStyle)
 
   commit(originalPt, before, pt, {
     index: at.index + padding.length + text.length,
     virtual: 0,
     affinity: 'upstream',
   })
+}
+
+export function formatSelection(patch: TextStylePatch) {
+  const project = useProjectsStore.getState().getActiveProject()
+  if (!project.id) return
+
+  const cursor = useCursorStore.getState()
+  const selection = cursor.getSelection()
+  if (selection && selection.start.index < selection.end.index) {
+    const originalPt = project.pt
+    const pt = copy(originalPt)
+    if (!formatRange(pt, selection.start.index, selection.end.index, patch)) {
+      return
+    }
+
+    const setActiveProjectAttribute =
+      useProjectsStore.getState().setActiveProjectAttribute
+    const { start, end } = selection
+    const touch = cursor.touchSelection
+    const restoreSelection = () => {
+      const nextCursor = useCursorStore.getState()
+      nextCursor.selectRange(start.index, end.index, false)
+      nextCursor.setTouchSelection(touch)
+    }
+
+    useHistoryStore.getState().push({
+      undo: () => {
+        setActiveProjectAttribute({ pt: originalPt })
+        restoreSelection()
+      },
+      redo: () => {
+        setActiveProjectAttribute({ pt })
+        restoreSelection()
+      },
+    })
+
+    setActiveProjectAttribute({ pt })
+    return
+  }
+
+  const pos = normalisePosition(currentLayout(), cursor.getPosition())
+  const current = cursor.pendingStyle ?? styleAt(project.pt, pos.index)
+  cursor.setPendingStyle(mergeStyle(current, patch) ?? {})
+}
+
+export function toggleBoldSelection() {
+  const project = useProjectsStore.getState().getActiveProject()
+  if (!project.id) return
+  const cursor = useCursorStore.getState()
+  const pos = normalisePosition(currentLayout(), cursor.getPosition())
+  const active = getActiveTextStyle(
+    project.pt,
+    cursor.getSelection(),
+    pos.index,
+    cursor.pendingStyle,
+  )
+  formatSelection({ bold: !active.bold })
+}
+
+export function setColorSelection(color: TextColor | null) {
+  formatSelection({ color })
 }
 
 export function deleteAtCursor(length: number) {
