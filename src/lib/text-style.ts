@@ -1,5 +1,3 @@
-export const BOLD_FONT_SCALE = 0.88
-
 export const TEXT_COLORS = ['red', 'blue', 'green', 'amber', 'purple'] as const
 
 export type TextColor = (typeof TEXT_COLORS)[number]
@@ -15,7 +13,6 @@ export const HIGHLIGHT_COLORS = [
 export type HighlightColor = (typeof HIGHLIGHT_COLORS)[number]
 
 export interface TextStyle {
-  bold?: boolean
   underline?: boolean
   dot?: boolean
   color?: TextColor
@@ -23,7 +20,6 @@ export interface TextStyle {
 }
 
 export interface TextStylePatch {
-  bold?: boolean
   underline?: boolean
   dot?: boolean
   color?: TextColor | null
@@ -33,7 +29,6 @@ export interface TextStylePatch {
 export interface StyleRun {
   start: number
   end: number
-  bold?: boolean
   underline?: boolean
   dot?: boolean
   color?: TextColor
@@ -109,16 +104,14 @@ export function normalizeStyle(
   style?: TextStyle | null,
 ): TextStyle | undefined {
   if (!style) return undefined
-  const bold = style.bold === true
   const underline = style.underline === true
   const dot = style.dot === true
   const color = isTextColor(style.color) ? style.color : undefined
   const highlight = isHighlightColor(style.highlight)
     ? style.highlight
     : undefined
-  if (!bold && !underline && !dot && !color && !highlight) return undefined
+  if (!underline && !dot && !color && !highlight) return undefined
   const result: TextStyle = {}
-  if (bold) result.bold = true
   if (underline) result.underline = true
   if (dot) result.dot = true
   if (color) result.color = color
@@ -130,7 +123,6 @@ export function sameStyle(a?: TextStyle | null, b?: TextStyle | null): boolean {
   const na = normalizeStyle(a)
   const nb = normalizeStyle(b)
   return (
-    na?.bold === nb?.bold &&
     na?.underline === nb?.underline &&
     na?.dot === nb?.dot &&
     na?.color === nb?.color &&
@@ -182,10 +174,6 @@ export function mergeStyle(
   patch: TextStylePatch,
 ): TextStyle | undefined {
   const next: TextStyle = { ...normalizeStyle(base) }
-  if (patch.bold !== undefined) {
-    if (patch.bold) next.bold = true
-    else delete next.bold
-  }
   if (patch.underline !== undefined) {
     if (patch.underline) next.underline = true
     else delete next.underline

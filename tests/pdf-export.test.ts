@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createPieceTable } from '@/lib/piece-table'
 import type { PieceTable } from '@/lib/piece-table'
-import {
-  BOLD_FONT_SCALE,
-  HIGHLIGHT_COLOR_META,
-  TEXT_COLOR_META,
-} from '@/lib/text-style'
+import { HIGHLIGHT_COLOR_META, TEXT_COLOR_META } from '@/lib/text-style'
 import { getLayout } from '@/lib/layout'
 import { parseLexicon } from '@/lib/hsk'
 import { getAnalysis } from '@/lib/words'
@@ -133,11 +129,11 @@ describe('buildPdfExportPayload', () => {
     expect(payload.pages[0].wordGroups).toEqual([])
   })
 
-  it('includes bold and color attributes on styled characters only', () => {
+  it('includes color attributes on colored characters only', () => {
     const pt = createPieceTable('你好世界', [
-      { start: 0, end: 1, bold: true },
+      { start: 0, end: 1, underline: true },
       { start: 1, end: 2, color: 'blue' },
-      { start: 2, end: 3, bold: true, color: 'red' },
+      { start: 2, end: 3, dot: true, color: 'red' },
     ])
     const doc = makeDocument()
     const layout = getLayout(pt, doc.columns)
@@ -153,19 +149,16 @@ describe('buildPdfExportPayload', () => {
     )
 
     expect(pdfExportRequestSchema.parse(payload)).toEqual(payload)
-    expect(payload.pages[0].chars[0]).toMatchObject({ text: '你', bold: true })
+    expect(payload.pages[0].chars[0]).toMatchObject({ text: '你' })
     expect(payload.pages[0].chars[0].color).toBeUndefined()
     expect(payload.pages[0].chars[1]).toMatchObject({
       text: '好',
       color: 'blue',
     })
-    expect(payload.pages[0].chars[1].bold).toBeUndefined()
     expect(payload.pages[0].chars[2]).toMatchObject({
       text: '世',
-      bold: true,
       color: 'red',
     })
-    expect(payload.pages[0].chars[3].bold).toBeUndefined()
     expect(payload.pages[0].chars[3].color).toBeUndefined()
   })
 
@@ -252,7 +245,7 @@ describe('buildPrintHtml & escaping', () => {
     )
   })
 
-  it('emits bold Heiti class, optical scale, font stylesheet link, and printHex color styles', () => {
+  it('emits printHex color styles with KaiTi2 as the sole Chinese font', () => {
     const html = buildPrintHtml(
       {
         title: 'Styled',
@@ -266,17 +259,9 @@ describe('buildPrintHtml & escaping', () => {
             wordGroups: [],
             pinyins: [],
             chars: [
-              { x: 15, y: 15, w: 10, h: 10, text: '你', bold: true },
+              { x: 15, y: 15, w: 10, h: 10, text: '你' },
               { x: 26, y: 15, w: 10, h: 10, text: '好', color: 'green' },
-              {
-                x: 37,
-                y: 15,
-                w: 10,
-                h: 10,
-                text: '世',
-                bold: true,
-                color: 'purple',
-              },
+              { x: 37, y: 15, w: 10, h: 10, text: '世', color: 'purple' },
               { x: 48, y: 15, w: 10, h: 10, text: '界' },
             ],
           },
@@ -285,18 +270,15 @@ describe('buildPrintHtml & escaping', () => {
       'https://example.com',
     )
 
-    expect(html).toContain(
-      '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@700&family=Noto+Sans+TC:wght@700&display=swap">',
-    )
-    expect(html).toContain('.ch > span.bold {')
-    expect(html).toContain("'Noto Sans TC', 'Noto Sans SC'")
-    expect(html).toContain(`font-size: ${10 * BOLD_FONT_SCALE}mm;`)
-    expect(html).toContain('<span class="bold">你</span>')
+    expect(html).not.toContain('fonts.googleapis.com')
+    expect(html).not.toContain('.ch > span.bold')
+    expect(html).toContain("font-family: 'KaiTi2', serif;")
+    expect(html).toContain('<span>你</span>')
     expect(html).toContain(
       `<span style="color:${TEXT_COLOR_META.green.printHex};">好</span>`,
     )
     expect(html).toContain(
-      `<span class="bold" style="color:${TEXT_COLOR_META.purple.printHex};">世</span>`,
+      `<span style="color:${TEXT_COLOR_META.purple.printHex};">世</span>`,
     )
     expect(html).toContain('<span>界</span>')
   })

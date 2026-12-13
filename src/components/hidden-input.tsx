@@ -5,7 +5,6 @@ import {
   deleteAtCursor,
   displayedSelection,
   insertAtCursor,
-  toggleBoldSelection,
   toggleUnderlineSelection,
 } from '@/lib/stores/piece-table-store'
 import { keyToCaretMove } from '@/lib/geometry'
@@ -118,13 +117,6 @@ export const handleEditorKeyDown = (e: KeyboardEvent | React.KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey) {
         e.preventDefault()
         cursor.selectAll()
-      }
-      break
-    case 'b':
-    case 'B':
-      if (e.metaKey || e.ctrlKey) {
-        e.preventDefault()
-        toggleBoldSelection()
       }
       break
     case 'u':

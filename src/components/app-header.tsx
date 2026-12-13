@@ -11,7 +11,6 @@ import {
 import { useEffect, useRef, useState } from 'react'
 import { Button } from './ui/button'
 import {
-  BoldIcon,
   CheckIcon,
   ChevronsUpDownIcon,
   EyeIcon,
@@ -31,7 +30,6 @@ import { useHistoryStore } from '@/lib/stores/history-store'
 import {
   setColorSelection,
   setHighlightSelection,
-  toggleBoldSelection,
   toggleDotSelection,
   toggleUnderlineSelection,
   useActiveTextStyle,
@@ -185,19 +183,6 @@ function DesktopQuickActions() {
         orientation="vertical"
         className="mx-1 data-[orientation=vertical]:h-4"
       />
-      <Button
-        variant={activeStyle.bold ? 'secondary' : 'ghost'}
-        size="icon-sm"
-        title="Bold"
-        aria-label="Bold"
-        aria-pressed={activeStyle.bold}
-        className={cn('shadow-none', activeStyle.bold && 'text-[var(--brand)]')}
-        onPointerDown={keepFocus}
-        onMouseDown={keepFocus}
-        onClick={toggleBoldSelection}
-      >
-        <BoldIcon className="size-4" />
-      </Button>
       <Button
         variant={activeStyle.underline ? 'secondary' : 'ghost'}
         size="icon-sm"

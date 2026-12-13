@@ -55,7 +55,6 @@ function commit(
 }
 
 export interface ActiveTextStyle {
-  bold: boolean
   underline: boolean
   dot: boolean
   color: TextColor | null | 'mixed'
@@ -69,10 +68,9 @@ export function getActiveTextStyle(
   pendingStyle: TextStyle | null,
 ): ActiveTextStyle {
   if (selection && selection.start.index < selection.end.index) {
-    const { allBold, allUnderline, allDot, commonColor, commonHighlight } =
+    const { allUnderline, allDot, commonColor, commonHighlight } =
       getRangeStyleState(pt, selection.start.index, selection.end.index)
     return {
-      bold: allBold,
       underline: allUnderline,
       dot: allDot,
       color: commonColor,
@@ -84,7 +82,6 @@ export function getActiveTextStyle(
       ? normalizeStyle(pendingStyle)
       : styleAt(pt, cursorIndex)
   return {
-    bold: Boolean(style?.bold),
     underline: Boolean(style?.underline),
     dot: Boolean(style?.dot),
     color: style?.color ?? null,
@@ -196,7 +193,7 @@ export function formatSelection(patch: TextStylePatch) {
   cursor.setPendingStyle(mergeStyle(current, patch) ?? {})
 }
 
-function toggleFlagSelection(flag: 'bold' | 'underline' | 'dot') {
+function toggleFlagSelection(flag: 'underline' | 'dot') {
   const project = useProjectsStore.getState().getActiveProject()
   if (!project.id) return
   const cursor = useCursorStore.getState()
@@ -208,10 +205,6 @@ function toggleFlagSelection(flag: 'bold' | 'underline' | 'dot') {
     cursor.pendingStyle,
   )
   formatSelection({ [flag]: !active[flag] })
-}
-
-export function toggleBoldSelection() {
-  toggleFlagSelection('bold')
 }
 
 export function toggleUnderlineSelection() {

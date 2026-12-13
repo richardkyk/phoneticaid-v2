@@ -19,11 +19,7 @@ import {
   underlineRect,
 } from '@/lib/geometry'
 import type { Rect } from '@/lib/geometry'
-import {
-  BOLD_FONT_SCALE,
-  highlightCssColor,
-  styleCssColor,
-} from '@/lib/text-style'
+import { highlightCssColor, styleCssColor } from '@/lib/text-style'
 import { cn } from '@/lib/utils'
 import type { TextAnalysis } from '@/lib/words'
 
@@ -126,17 +122,13 @@ export const Grid = (props: GridProps) => {
                 style={rectStyle(char, document)}
               >
                 <span
-                  className={
-                    cell.style?.bold ? 'font-chinese-bold' : 'font-chinese'
-                  }
-                  data-bold={cell.style?.bold ? '' : undefined}
+                  className="font-chinese"
                   data-underline={cell.style?.underline ? '' : undefined}
                   data-dot={cell.style?.dot ? '' : undefined}
                   data-color={cell.style?.color}
                   data-highlight={cell.style?.highlight}
                   style={{
-                    fontSize: `${document.fontSize * (cell.style?.bold ? BOLD_FONT_SCALE : 1) * document.mmY}px`,
-                    fontWeight: cell.style?.bold ? 700 : undefined,
+                    fontSize: `${document.fontSize * document.mmY}px`,
                     color: cell.style?.color
                       ? styleCssColor(cell.style.color)
                       : undefined,

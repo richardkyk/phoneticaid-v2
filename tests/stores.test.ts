@@ -175,7 +175,7 @@ describe('applySynced', () => {
     expect(text()).toBe('remote')
   })
 
-  it('reconstructs styles on sync and keeps legacy plain projects compatible', () => {
+  it('reconstructs styles on sync and keeps legacy plain and bold projects compatible', () => {
     reset(project('a', ''))
     projects().applySynced([
       {
@@ -189,13 +189,29 @@ describe('applySynced', () => {
             {
               start: 0,
               end: 2,
-              bold: true,
               underline: true,
               dot: true,
               color: 'blue',
               highlight: 'yellow',
             },
           ],
+          doc: {},
+        },
+      },
+      {
+        id: 'legacy-bold',
+        updatedAt: Date.now() + 1000,
+        deleted: false,
+        data: {
+          title: 'Legacy Bold',
+          text: '你好世界',
+          styles: [
+            { start: 0, end: 2, bold: true, color: 'red' },
+          ] as unknown as NonNullable<
+            Parameters<
+              ReturnType<typeof projects>['applySynced']
+            >[0][number]['data']
+          >['styles'],
           doc: {},
         },
       },
@@ -212,17 +228,20 @@ describe('applySynced', () => {
     ])
 
     const styled = projects().projects.find((p) => p.id === 'styled')!
+    const legacyBold = projects().projects.find((p) => p.id === 'legacy-bold')!
     const plain = projects().projects.find((p) => p.id === 'plain')!
     expect(extractStyleRuns(styled.pt)).toEqual([
       {
         start: 0,
         end: 2,
-        bold: true,
         underline: true,
         dot: true,
         color: 'blue',
         highlight: 'yellow',
       },
+    ])
+    expect(extractStyleRuns(legacyBold.pt)).toEqual([
+      { start: 0, end: 2, color: 'red' },
     ])
     expect(extractStyleRuns(plain.pt)).toEqual([])
   })
@@ -370,29 +389,29 @@ describe('style duplication, persistence, and sync payloads', () => {
   it('duplicates a project with its inline styles intact', () => {
     const src = project('src', '你好世界')
     src.pt = createPieceTable('你好世界', [
-      { start: 0, end: 2, bold: true },
-      { start: 2, end: 4, color: 'green' },
+      { start: 0, end: 2, underline: true, dot: true },
+      { start: 2, end: 4, color: 'green', highlight: 'yellow' },
     ])
     reset(src)
 
     const copy = projects().duplicateProject('src')!
     expect(getText(copy.pt)).toBe('你好世界')
     expect(extractStyleRuns(copy.pt)).toEqual([
-      { start: 0, end: 2, bold: true },
-      { start: 2, end: 4, color: 'green' },
+      { start: 0, end: 2, underline: true, dot: true },
+      { start: 2, end: 4, color: 'green', highlight: 'yellow' },
     ])
 
-    formatRange(copy.pt, 0, 2, { bold: false })
+    formatRange(copy.pt, 0, 2, { underline: false })
     expect(extractStyleRuns(projects().projects[0].pt)).toEqual([
-      { start: 0, end: 2, bold: true },
-      { start: 2, end: 4, color: 'green' },
+      { start: 0, end: 2, underline: true, dot: true },
+      { start: 2, end: 4, color: 'green', highlight: 'yellow' },
     ])
   })
 
-  it('persists styled piece tables compactly and rehydrates legacy unstyled projects', async () => {
+  it('persists styled piece tables compactly and rehydrates legacy unstyled and bold projects', async () => {
     const styled = project('styled', '你好世界')
     styled.pt = createPieceTable('你好世界', [
-      { start: 1, end: 3, bold: true, color: 'amber' },
+      { start: 1, end: 3, underline: true, color: 'amber' },
     ])
     reset(styled)
     type('！')
@@ -402,14 +421,14 @@ describe('style duplication, persistence, and sync payloads', () => {
     )
     expect(persisted.state.projects[0].pt.add).toBe('')
     expect(extractStyleRuns(persisted.state.projects[0].pt)).toEqual([
-      { start: 2, end: 4, bold: true, color: 'amber' },
+      { start: 2, end: 4, underline: true, color: 'amber' },
     ])
 
     localStorage.setItem(
       'multi-project-piece-table',
       JSON.stringify({
         state: {
-          projectCount: 1,
+          projectCount: 2,
           activeId: 'legacy',
           deleted: {},
           projects: [
@@ -424,6 +443,24 @@ describe('style duplication, persistence, and sync payloads', () => {
               doc: defaultDocumentState(),
               lastUpdated: 10,
             },
+            {
+              id: 'legacy-bold',
+              title: 'Legacy Bold',
+              pt: {
+                original: '你好',
+                add: '',
+                pieces: [
+                  {
+                    buffer: 'original',
+                    start: 0,
+                    length: 2,
+                    style: { bold: true, color: 'red' },
+                  },
+                ],
+              },
+              doc: defaultDocumentState(),
+              lastUpdated: 11,
+            },
           ],
         },
         version: 0,
@@ -434,6 +471,10 @@ describe('style duplication, persistence, and sync payloads', () => {
     expect(loaded.id).toBe('legacy')
     expect(getText(loaded.pt)).toBe('旧文档')
     expect(extractStyleRuns(loaded.pt)).toEqual([])
+    const loadedBold = projects().projects.find((p) => p.id === 'legacy-bold')!
+    expect(extractStyleRuns(loadedBold.pt)).toEqual([
+      { start: 0, end: 2, color: 'red' },
+    ])
   })
 
   it('only sends styles in sync payloads when a project has styled text', async () => {

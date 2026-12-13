@@ -226,7 +226,6 @@ export function getRangeStyleState(
   start: number,
   end: number,
 ): {
-  allBold: boolean
   allUnderline: boolean
   allDot: boolean
   commonColor: TextColor | null | 'mixed'
@@ -238,7 +237,6 @@ export function getRangeStyleState(
   end = Math.max(0, Math.min(end, length))
   if (start === end) {
     return {
-      allBold: false,
       allUnderline: false,
       allDot: false,
       commonColor: null,
@@ -247,7 +245,6 @@ export function getRangeStyleState(
   }
 
   let sawAny = false
-  let allBold = true
   let allUnderline = true
   let allDot = true
   let commonColor: TextColor | null | 'mixed' = null
@@ -257,7 +254,6 @@ export function getRangeStyleState(
     const pieceEnd = pieceStart + piece.length
     if (pieceEnd > start && pieceStart < end) {
       const style = normalizeStyle(piece.style)
-      if (!style?.bold) allBold = false
       if (!style?.underline) allUnderline = false
       if (!style?.dot) allDot = false
       const color = style?.color ?? null
@@ -275,7 +271,6 @@ export function getRangeStyleState(
     pieceStart = pieceEnd
   }
   return {
-    allBold: sawAny && allBold,
     allUnderline: sawAny && allUnderline,
     allDot: sawAny && allDot,
     commonColor,

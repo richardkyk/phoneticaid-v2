@@ -15,7 +15,6 @@ import {
   insertAtCursor,
   setColorSelection,
   setHighlightSelection,
-  toggleBoldSelection,
   toggleDotSelection,
   toggleUnderlineSelection,
 } from '@/lib/stores/piece-table-store'
@@ -23,7 +22,6 @@ import { useProjectsStore } from '@/lib/stores/projects-store'
 import { Grid, TextDecorations, TextHighlights } from '@/components/grid'
 import { handleEditorKeyDown } from '@/components/hidden-input'
 import { getAnalysis } from '@/lib/words'
-import { BOLD_FONT_SCALE } from '@/lib/text-style'
 
 const cursor = () => useCursorStore.getState()
 const history = () => useHistoryStore.getState()
@@ -470,17 +468,19 @@ describe('inline text formatting', () => {
   const styles = () =>
     extractStyleRuns(useProjectsStore.getState().getActiveProject().pt)
 
-  it('formats a selection, keeps selection active across bold + color, and supports undo/redo', () => {
+  it('formats a selection, keeps selection active across underline + color, and supports undo/redo', () => {
     load('你好世界', 10)
     select([0, 0], [0, 2])
 
-    toggleBoldSelection()
-    expect(styles()).toEqual([{ start: 0, end: 2, bold: true }])
+    toggleUnderlineSelection()
+    expect(styles()).toEqual([{ start: 0, end: 2, underline: true }])
     expect(cursor().getSelection()?.start.index).toBe(0)
     expect(cursor().getSelection()?.end.index).toBe(2)
 
     setColorSelection('red')
-    expect(styles()).toEqual([{ start: 0, end: 2, bold: true, color: 'red' }])
+    expect(styles()).toEqual([
+      { start: 0, end: 2, underline: true, color: 'red' },
+    ])
     expect(cursor().getSelection()?.end.index).toBe(2)
 
     // no-op color does not push another undo step
@@ -489,7 +489,7 @@ describe('inline text formatting', () => {
     expect(history().past).toHaveLength(pastLen)
 
     history().undo()
-    expect(styles()).toEqual([{ start: 0, end: 2, bold: true }])
+    expect(styles()).toEqual([{ start: 0, end: 2, underline: true }])
     expect(cursor().getSelection()?.start.index).toBe(0)
     expect(cursor().getSelection()?.end.index).toBe(2)
 
@@ -498,10 +498,12 @@ describe('inline text formatting', () => {
 
     history().redo()
     history().redo()
-    expect(styles()).toEqual([{ start: 0, end: 2, bold: true, color: 'red' }])
+    expect(styles()).toEqual([
+      { start: 0, end: 2, underline: true, color: 'red' },
+    ])
 
-    // toggling bold when allBold is true turns bold off while preserving color
-    toggleBoldSelection()
+    // toggling underline when allUnderline is true turns underline off while preserving color
+    toggleUnderlineSelection()
     expect(styles()).toEqual([{ start: 0, end: 2, color: 'red' }])
 
     setColorSelection(null)
@@ -525,7 +527,6 @@ describe('inline text formatting', () => {
     expect(
       getActiveTextStyle(pt, cursor().getSelection(), cursor().index, null),
     ).toEqual({
-      bold: false,
       underline: false,
       dot: false,
       color: null,
@@ -550,7 +551,7 @@ describe('inline text formatting', () => {
   it('handles pendingStyle at caret, virtual padding, and cursor movement reset', () => {
     load('你好', 10)
     click(0, 2)
-    toggleBoldSelection()
+    toggleUnderlineSelection()
     setColorSelection('blue')
 
     const active = getActiveTextStyle(
@@ -560,8 +561,7 @@ describe('inline text formatting', () => {
       cursor().pendingStyle,
     )
     expect(active).toEqual({
-      bold: true,
-      underline: false,
+      underline: true,
       dot: false,
       color: 'blue',
       highlight: null,
@@ -569,23 +569,29 @@ describe('inline text formatting', () => {
 
     type('世')
     expect(text()).toBe('你好世')
-    expect(styles()).toEqual([{ start: 2, end: 3, bold: true, color: 'blue' }])
+    expect(styles()).toEqual([
+      { start: 2, end: 3, underline: true, color: 'blue' },
+    ])
     expect(cursor().pendingStyle).toBeNull()
 
-    // continuing to type inherits bold+blue
+    // continuing to type inherits underline+blue
     type('界')
-    expect(styles()).toEqual([{ start: 2, end: 4, bold: true, color: 'blue' }])
+    expect(styles()).toEqual([
+      { start: 2, end: 4, underline: true, color: 'blue' },
+    ])
 
-    // toggling bold off and clearing color sets pendingStyle to {} (explicitly unstyled)
-    toggleBoldSelection()
+    // toggling underline off and clearing color sets pendingStyle to {} (explicitly unstyled)
+    toggleUnderlineSelection()
     setColorSelection(null)
     expect(cursor().pendingStyle).toEqual({})
     type('！')
-    expect(styles()).toEqual([{ start: 2, end: 4, bold: true, color: 'blue' }])
+    expect(styles()).toEqual([
+      { start: 2, end: 4, underline: true, color: 'blue' },
+    ])
 
     // moving cursor clears pendingStyle
-    toggleBoldSelection()
-    expect(cursor().pendingStyle).toEqual({ bold: true })
+    toggleDotSelection()
+    expect(cursor().pendingStyle).toEqual({ dot: true })
     click(0, 0)
     expect(cursor().pendingStyle).toBeNull()
 
@@ -595,7 +601,7 @@ describe('inline text formatting', () => {
     type('X')
     expect(text()).toBe('你好世界！  X')
     expect(styles()).toEqual([
-      { start: 2, end: 4, bold: true, color: 'blue' },
+      { start: 2, end: 4, underline: true, color: 'blue' },
       { start: 7, end: 8, color: 'green' },
     ])
   })
@@ -603,19 +609,19 @@ describe('inline text formatting', () => {
   it('inherits the first replaced character style when typing over a selection', () => {
     load('abcd', 10)
     select([0, 0], [0, 2])
-    toggleBoldSelection()
+    toggleDotSelection()
 
-    // replacing unstyled 'cd' right after bold 'ab' stays unstyled
+    // replacing unstyled 'cd' right after dotted 'ab' stays unstyled
     select([0, 2], [0, 4])
     type('Z')
     expect(text()).toBe('abZ')
-    expect(styles()).toEqual([{ start: 0, end: 2, bold: true }])
+    expect(styles()).toEqual([{ start: 0, end: 2, dot: true }])
 
-    // replacing bold 'b' + unstyled 'Z' inherits 'b' (bold)
+    // replacing dotted 'b' + unstyled 'Z' inherits 'b' (dot)
     select([0, 1], [0, 3])
     type('Y')
     expect(text()).toBe('aY')
-    expect(styles()).toEqual([{ start: 0, end: 2, bold: true }])
+    expect(styles()).toEqual([{ start: 0, end: 2, dot: true }])
   })
 
   it('reports mixed colors across partially styled selections', () => {
@@ -628,25 +634,24 @@ describe('inline text formatting', () => {
     expect(
       getActiveTextStyle(pt, cursor().getSelection(), cursor().index, null),
     ).toEqual({
-      bold: false,
       underline: false,
       dot: false,
       color: 'mixed',
       highlight: null,
     })
 
-    // bold on mixed bold selection applies bold to all
+    // emphasis dot on mixed dot selection applies dot to all
     select([0, 0], [0, 2])
-    toggleBoldSelection()
+    toggleDotSelection()
     select([0, 0], [0, 4])
-    toggleBoldSelection()
+    toggleDotSelection()
     expect(styles()).toEqual([
-      { start: 0, end: 2, bold: true, color: 'red' },
-      { start: 2, end: 4, bold: true },
+      { start: 0, end: 2, dot: true, color: 'red' },
+      { start: 2, end: 4, dot: true },
     ])
   })
 
-  it('toggles bold on Cmd/Ctrl+B via handleEditorKeyDown', () => {
+  it('ignores Cmd/Ctrl+B in handleEditorKeyDown', () => {
     load('你好世界', 10)
     select([0, 0], [0, 2])
 
@@ -659,16 +664,7 @@ describe('inline text formatting', () => {
       preventDefault,
     } as unknown as KeyboardEvent)
 
-    expect(preventDefault).toHaveBeenCalledOnce()
-    expect(styles()).toEqual([{ start: 0, end: 2, bold: true }])
-
-    handleEditorKeyDown({
-      key: 'B',
-      metaKey: false,
-      ctrlKey: true,
-      shiftKey: false,
-      preventDefault,
-    } as unknown as KeyboardEvent)
+    expect(preventDefault).not.toHaveBeenCalled()
     expect(styles()).toEqual([])
   })
 
@@ -704,7 +700,7 @@ describe('inline text formatting', () => {
     ).IS_REACT_ACT_ENVIRONMENT = true
     load('你好世界', 4)
     select([0, 0], [0, 2])
-    formatSelection({ bold: true, color: 'red', highlight: 'yellow' })
+    formatSelection({ color: 'red', highlight: 'yellow' })
     select([0, 0], [0, 3])
     formatSelection({ underline: true })
     select([0, 1], [0, 3])
@@ -756,19 +752,16 @@ describe('inline text formatting', () => {
       const cell3 = container.querySelector(
         '[data-index="3"] > span',
       ) as HTMLElement
-      expect(cell0.className).toBe('font-chinese-bold')
-      expect(cell0.dataset.bold).toBe('')
+      expect(cell0.className).toBe('font-chinese')
       expect(cell0.dataset.color).toBe('red')
       expect(cell0.dataset.underline).toBe('')
       expect(cell0.dataset.dot).toBeUndefined()
       expect(cell0.dataset.highlight).toBe('yellow')
-      expect(cell0.style.fontWeight).toBe('700')
-      expect(cell0.style.fontSize).toBe(
-        `${doc.fontSize * BOLD_FONT_SCALE * doc.mmY}px`,
-      )
+      expect(cell0.style.fontWeight).toBe('')
+      expect(cell0.style.fontSize).toBe(`${doc.fontSize * doc.mmY}px`)
       expect(cell0.style.color).toBe('var(--text-color-red)')
 
-      expect(cell1.className).toBe('font-chinese-bold')
+      expect(cell1.className).toBe('font-chinese')
       expect(cell1.dataset.dot).toBe('')
       expect(cell2.className).toBe('font-chinese')
       expect(cell2.dataset.underline).toBe('')
@@ -778,7 +771,6 @@ describe('inline text formatting', () => {
       expect(cell3.className).toBe('font-chinese')
       expect(cell3.style.fontSize).toBe(`${doc.fontSize * doc.mmY}px`)
       expect(cell3.style.fontWeight).toBe('')
-      expect(cell3.dataset.bold).toBeUndefined()
       expect(cell3.dataset.underline).toBeUndefined()
       expect(cell3.dataset.dot).toBeUndefined()
       expect(cell3.dataset.color).toBeUndefined()

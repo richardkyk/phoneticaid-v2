@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { useDocumentStore } from '@/lib/stores/document-store'
 import { Button } from './ui/button'
 import {
-  BoldIcon,
   ChevronsUpDownIcon,
   FileDownIcon,
   InfoIcon,
@@ -37,7 +36,6 @@ import { activeAnalysis, useProjectsStore } from '@/lib/stores/projects-store'
 import {
   setColorSelection,
   setHighlightSelection,
-  toggleBoldSelection,
   toggleDotSelection,
   toggleUnderlineSelection,
   useActiveTextStyle,
@@ -501,23 +499,6 @@ export function TextToolbar() {
         <div className="flex min-h-8 items-center justify-between gap-2">
           <ControlLabel label="Format" />
           <div className="flex items-center gap-1">
-            <button
-              type="button"
-              title="Bold"
-              aria-label="Bold"
-              aria-pressed={activeStyle.bold}
-              onPointerDown={keepFocus}
-              onMouseDown={keepFocus}
-              onClick={toggleBoldSelection}
-              className={cn(
-                'flex size-8 items-center justify-center rounded-lg border text-xs font-bold transition-colors',
-                activeStyle.bold
-                  ? 'border-[var(--brand)]/40 bg-[var(--brand)]/12 text-[var(--brand)]'
-                  : 'border-border bg-background text-muted-foreground hover:bg-accent/50 hover:text-foreground',
-              )}
-            >
-              <BoldIcon className="size-3.5" />
-            </button>
             <button
               type="button"
               title="Underline"

@@ -234,14 +234,12 @@ describe('text-style helpers', () => {
     expect(isHighlightColor(42)).toBe(false)
   })
 
-  it('normalizes, compares, and merges styles across all five fields', () => {
+  it('normalizes, compares, and merges styles across all four fields', () => {
     expect(normalizeStyle(undefined)).toBeUndefined()
     expect(normalizeStyle(null)).toBeUndefined()
     expect(normalizeStyle({})).toBeUndefined()
-    expect(
-      normalizeStyle({ bold: false, underline: false, dot: false }),
-    ).toBeUndefined()
-    expect(normalizeStyle({ bold: true })).toEqual({ bold: true })
+    expect(normalizeStyle({ underline: false, dot: false })).toBeUndefined()
+    expect(normalizeStyle({ underline: true })).toEqual({ underline: true })
     expect(normalizeStyle({ underline: true, dot: true })).toEqual({
       underline: true,
       dot: true,
@@ -252,14 +250,12 @@ describe('text-style helpers', () => {
     })
     expect(
       normalizeStyle({
-        bold: true,
         underline: true,
         dot: true,
         color: 'blue',
         highlight: 'green',
       }),
     ).toEqual({
-      bold: true,
       underline: true,
       dot: true,
       color: 'blue',
@@ -267,8 +263,10 @@ describe('text-style helpers', () => {
     })
 
     expect(sameStyle(undefined, {})).toBe(true)
-    expect(sameStyle({ bold: true }, { bold: true })).toBe(true)
-    expect(sameStyle({ bold: true }, { bold: true, color: 'red' })).toBe(false)
+    expect(sameStyle({ underline: true }, { underline: true })).toBe(true)
+    expect(
+      sameStyle({ underline: true }, { underline: true, color: 'red' }),
+    ).toBe(false)
     expect(sameStyle({ underline: true }, { underline: true, dot: true })).toBe(
       false,
     )
@@ -276,17 +274,17 @@ describe('text-style helpers', () => {
       false,
     )
 
-    expect(mergeStyle(undefined, { bold: true, underline: true })).toEqual({
-      bold: true,
+    expect(mergeStyle(undefined, { underline: true, dot: true })).toEqual({
       underline: true,
+      dot: true,
     })
     expect(
       mergeStyle(
-        { bold: true },
+        { underline: true },
         { dot: true, color: 'green', highlight: 'yellow' },
       ),
     ).toEqual({
-      bold: true,
+      underline: true,
       dot: true,
       color: 'green',
       highlight: 'yellow',
@@ -294,14 +292,12 @@ describe('text-style helpers', () => {
     expect(
       mergeStyle(
         {
-          bold: true,
           underline: true,
           dot: true,
           color: 'green',
           highlight: 'yellow',
         },
         {
-          bold: false,
           underline: false,
           dot: false,
           color: null,
@@ -320,39 +316,49 @@ describe('inline styles in piece table', () => {
 
   it('applies, updates, clears, and coalesces styles with formatRange', () => {
     const pt = createPieceTable('abcdef')
-    expect(formatRange(pt, 2, 2, { bold: true })).toBe(false)
-    expect(formatRange(pt, 10, 20, { bold: true })).toBe(false)
+    expect(formatRange(pt, 2, 2, { underline: true })).toBe(false)
+    expect(formatRange(pt, 10, 20, { underline: true })).toBe(false)
 
-    expect(formatRange(pt, 4, 2, { bold: true })).toBe(true)
-    expect(extractStyleRuns(pt)).toEqual([{ start: 2, end: 4, bold: true }])
-    expect(formatRange(pt, 2, 4, { bold: true })).toBe(false)
+    expect(formatRange(pt, 4, 2, { underline: true })).toBe(true)
+    expect(extractStyleRuns(pt)).toEqual([
+      { start: 2, end: 4, underline: true },
+    ])
+    expect(formatRange(pt, 2, 4, { underline: true })).toBe(false)
 
     expect(formatRange(pt, 1, 5, { color: 'red' })).toBe(true)
     expect(extractStyleRuns(pt)).toEqual([
       { start: 1, end: 2, color: 'red' },
-      { start: 2, end: 4, bold: true, color: 'red' },
+      { start: 2, end: 4, underline: true, color: 'red' },
       { start: 4, end: 5, color: 'red' },
     ])
 
-    expect(formatRange(pt, 0, 6, { bold: false, color: null })).toBe(true)
+    expect(formatRange(pt, 0, 6, { underline: false, color: null })).toBe(true)
     expect(extractStyleRuns(pt)).toEqual([])
     expect(pt.pieces).toEqual([{ buffer: 'original', start: 0, length: 6 }])
   })
 
   it('inherits, overrides, and clears style on insertText', () => {
-    const pt = createPieceTable('你好世界', [{ start: 0, end: 2, bold: true }])
-    // inherit bold from index 1 ('好')
+    const pt = createPieceTable('你好世界', [
+      { start: 0, end: 2, underline: true },
+    ])
+    // inherit underline from index 1 ('好')
     insertText(pt, 2, '呀')
     expect(getText(pt)).toBe('你好呀世界')
-    expect(extractStyleRuns(pt)).toEqual([{ start: 0, end: 3, bold: true }])
+    expect(extractStyleRuns(pt)).toEqual([
+      { start: 0, end: 3, underline: true },
+    ])
 
     // typing at index 0 stays unstyled
     insertText(pt, 0, '>')
-    expect(extractStyleRuns(pt)).toEqual([{ start: 1, end: 4, bold: true }])
+    expect(extractStyleRuns(pt)).toEqual([
+      { start: 1, end: 4, underline: true },
+    ])
 
-    // explicit null forces unstyled even after bold text
+    // explicit null forces unstyled even after underlined text
     insertText(pt, 4, ' ', null)
-    expect(extractStyleRuns(pt)).toEqual([{ start: 1, end: 4, bold: true }])
+    expect(extractStyleRuns(pt)).toEqual([
+      { start: 1, end: 4, underline: true },
+    ])
 
     // explicit style object starts a styled piece and extends while matching
     insertText(pt, 5, '红', { color: 'red' })
@@ -360,7 +366,7 @@ describe('inline styles in piece table', () => {
     insertText(pt, 6, '色')
     expect(pt.pieces).toHaveLength(pieceCount)
     expect(extractStyleRuns(pt)).toEqual([
-      { start: 1, end: 4, bold: true },
+      { start: 1, end: 4, underline: true },
       { start: 5, end: 7, color: 'red' },
     ])
 
@@ -377,7 +383,6 @@ describe('inline styles in piece table', () => {
       {
         start: 0,
         end: 2,
-        bold: true,
         underline: true,
         dot: true,
         color: 'red',
@@ -386,7 +391,6 @@ describe('inline styles in piece table', () => {
       {
         start: 2,
         end: 4,
-        bold: true,
         underline: true,
         color: 'blue',
         highlight: 'yellow',
@@ -395,35 +399,30 @@ describe('inline styles in piece table', () => {
     ])
 
     expect(getRangeStyleState(pt, 0, 0)).toEqual({
-      allBold: false,
       allUnderline: false,
       allDot: false,
       commonColor: null,
       commonHighlight: null,
     })
     expect(getRangeStyleState(pt, 0, 2)).toEqual({
-      allBold: true,
       allUnderline: true,
       allDot: true,
       commonColor: 'red',
       commonHighlight: 'yellow',
     })
     expect(getRangeStyleState(pt, 0, 4)).toEqual({
-      allBold: true,
       allUnderline: true,
       allDot: false,
       commonColor: 'mixed',
       commonHighlight: 'yellow',
     })
     expect(getRangeStyleState(pt, 2, 6)).toEqual({
-      allBold: false,
       allUnderline: false,
       allDot: false,
       commonColor: 'blue',
       commonHighlight: 'mixed',
     })
     expect(getRangeStyleState(pt, 4, 6)).toEqual({
-      allBold: false,
       allUnderline: false,
       allDot: true,
       commonColor: 'blue',
@@ -444,7 +443,7 @@ describe('inline styles in piece table', () => {
 
     record()
     pt = snapshot(pt)
-    formatRange(pt, 0, 2, { bold: true })
+    formatRange(pt, 0, 2, { underline: true })
     record()
 
     pt = snapshot(pt)
@@ -452,11 +451,16 @@ describe('inline styles in piece table', () => {
     record()
 
     pt = snapshot(pt)
-    insertText(pt, 2, '！', { bold: true, color: 'amber' })
+    insertText(pt, 2, '！', { dot: true, color: 'amber', highlight: 'yellow' })
     record()
 
     pt = snapshot(pt)
-    formatRange(pt, 0, textLength(pt), { bold: false, color: null })
+    formatRange(pt, 0, textLength(pt), {
+      underline: false,
+      dot: false,
+      color: null,
+      highlight: null,
+    })
     record()
 
     for (const snap of snapshots) {
@@ -467,28 +471,37 @@ describe('inline styles in piece table', () => {
 
   it('rebuilds clean piece tables from valid, out-of-range, unsorted, and overlapping runs', () => {
     const pt = createPieceTable('abcdef', [
-      { start: -5, end: 2, bold: true },
+      { start: -5, end: 2, underline: true },
       { start: 4, end: 99, color: 'green' },
-      { start: 3, end: 3, bold: true },
+      { start: 3, end: 3, underline: true },
       { start: 5, end: 2, color: 'red' },
-      { start: Number.NaN, end: 2, bold: true },
+      { start: Number.NaN, end: 2, underline: true },
     ])
     expect(getText(pt)).toBe('abcdef')
     expect(extractStyleRuns(pt)).toEqual([
-      { start: 0, end: 2, bold: true },
+      { start: 0, end: 2, underline: true },
       { start: 4, end: 6, color: 'green' },
     ])
 
     const overlapping = createPieceTable('abcdef', [
       { start: 2, end: 5, color: 'blue' },
-      { start: 0, end: 4, bold: true },
+      { start: 0, end: 4, underline: true },
     ])
     expect(getText(overlapping)).toBe('abcdef')
     expect(extractStyleRuns(overlapping)).toEqual([
-      { start: 0, end: 2, bold: true },
-      { start: 2, end: 4, bold: true, color: 'blue' },
+      { start: 0, end: 2, underline: true },
+      { start: 2, end: 4, underline: true, color: 'blue' },
       { start: 4, end: 5, color: 'blue' },
     ])
+  })
+
+  it('ignores legacy bold fields on persisted runs while preserving remaining styles', () => {
+    const legacyRuns = [
+      { start: 0, end: 2, bold: true, color: 'red' },
+      { start: 2, end: 4, bold: true },
+    ] as unknown as StyleRun[]
+    const pt = createPieceTable('你好世界', legacyRuns)
+    expect(extractStyleRuns(pt)).toEqual([{ start: 0, end: 2, color: 'red' }])
   })
 
   it.each([11, 22, 33, 44])(
@@ -518,7 +531,6 @@ describe('inline styles in piece table', () => {
               : mode < 0.7
                 ? null
                 : {
-                    bold: random() < 0.5 ? true : undefined,
                     underline: random() < 0.5 ? true : undefined,
                     dot: random() < 0.5 ? true : undefined,
                     color: random() < 0.5 ? pickColor() : undefined,
@@ -546,7 +558,6 @@ describe('inline styles in piece table', () => {
         } else {
           const b = Math.floor(random() * (model.length + 1))
           const patch: TextStylePatch = {}
-          if (random() < 0.5) patch.bold = random() < 0.5
           if (random() < 0.5) patch.underline = random() < 0.5
           if (random() < 0.5) patch.dot = random() < 0.5
           if (random() < 0.5) patch.color = random() < 0.3 ? null : pickColor()

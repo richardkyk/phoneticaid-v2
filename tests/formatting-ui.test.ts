@@ -71,14 +71,12 @@ describe('formatting UI controls', () => {
     ).IS_REACT_ACT_ENVIRONMENT = false
   })
 
-  it('toggles bold, underline, dot, color, and highlight from AppHeader without dropping focus or selection', () => {
+  it('toggles underline, dot, color, and highlight from AppHeader without dropping focus or selection', () => {
     act(() => {
       root.render(createElement(AppHeader))
     })
 
-    const boldButton = container.querySelector(
-      'button[aria-label="Bold"]',
-    ) as HTMLButtonElement
+    expect(container.querySelector('button[aria-label="Bold"]')).toBeNull()
     const underlineButton = container.querySelector(
       'button[aria-label="Underline"]',
     ) as HTMLButtonElement
@@ -91,8 +89,7 @@ describe('formatting UI controls', () => {
     const highlightTrigger = container.querySelector(
       'button[aria-label="Highlight"]',
     ) as HTMLButtonElement
-    expect(boldButton.title).toBe('Bold')
-    expect(boldButton.getAttribute('aria-pressed')).toBe('false')
+    expect(underlineButton.title).toBe('Underline')
     expect(underlineButton.getAttribute('aria-pressed')).toBe('false')
     expect(dotButton.getAttribute('aria-pressed')).toBe('false')
     expect(colorTrigger.title).toBe('Text color')
@@ -102,18 +99,16 @@ describe('formatting UI controls', () => {
       bubbles: true,
       cancelable: true,
     })
-    boldButton.dispatchEvent(mouseDown)
+    underlineButton.dispatchEvent(mouseDown)
     expect(mouseDown.defaultPrevented).toBe(true)
 
     act(() => {
-      boldButton.click()
       underlineButton.click()
       dotButton.click()
     })
     expect(currentStyles()).toEqual([
-      { start: 0, end: 2, bold: true, underline: true, dot: true },
+      { start: 0, end: 2, underline: true, dot: true },
     ])
-    expect(boldButton.getAttribute('aria-pressed')).toBe('true')
     expect(underlineButton.getAttribute('aria-pressed')).toBe('true')
     expect(dotButton.getAttribute('aria-pressed')).toBe('true')
     expect(useCursorStore.getState().getSelection()?.end.index).toBe(2)
@@ -141,7 +136,6 @@ describe('formatting UI controls', () => {
       {
         start: 0,
         end: 2,
-        bold: true,
         underline: true,
         dot: true,
         highlight: 'yellow',
@@ -169,7 +163,7 @@ describe('formatting UI controls', () => {
       noHighlightSwatch.click()
     })
     expect(currentStyles()).toEqual([
-      { start: 0, end: 2, bold: true, underline: true, dot: true },
+      { start: 0, end: 2, underline: true, dot: true },
     ])
 
     act(() => {
@@ -194,7 +188,6 @@ describe('formatting UI controls', () => {
       {
         start: 0,
         end: 2,
-        bold: true,
         underline: true,
         dot: true,
         color: 'blue',
@@ -221,7 +214,7 @@ describe('formatting UI controls', () => {
       defaultSwatch.click()
     })
     expect(currentStyles()).toEqual([
-      { start: 0, end: 2, bold: true, underline: true, dot: true },
+      { start: 0, end: 2, underline: true, dot: true },
     ])
   })
 
@@ -230,9 +223,7 @@ describe('formatting UI controls', () => {
       root.render(createElement(TextToolbar))
     })
 
-    const boldButton = container.querySelector(
-      'button[aria-label="Bold"]',
-    ) as HTMLButtonElement
+    expect(container.querySelector('button[aria-label="Bold"]')).toBeNull()
     const underlineButton = container.querySelector(
       'button[aria-label="Underline"]',
     ) as HTMLButtonElement
@@ -245,7 +236,6 @@ describe('formatting UI controls', () => {
     const noHighlightSwatch = container.querySelector(
       'button[aria-label="No highlight"]',
     ) as HTMLButtonElement
-    expect(boldButton).not.toBeNull()
     expect(underlineButton).not.toBeNull()
     expect(dotButton).not.toBeNull()
     expect(defaultSwatch.getAttribute('aria-pressed')).toBe('true')
@@ -276,18 +266,16 @@ describe('formatting UI controls', () => {
       bubbles: true,
       cancelable: true,
     })
-    boldButton.dispatchEvent(mouseDown)
+    underlineButton.dispatchEvent(mouseDown)
     expect(mouseDown.defaultPrevented).toBe(true)
 
     act(() => {
-      boldButton.click()
       underlineButton.click()
       dotButton.click()
     })
     expect(currentStyles()).toEqual([
-      { start: 0, end: 2, bold: true, underline: true, dot: true },
+      { start: 0, end: 2, underline: true, dot: true },
     ])
-    expect(boldButton.getAttribute('aria-pressed')).toBe('true')
     expect(underlineButton.getAttribute('aria-pressed')).toBe('true')
     expect(dotButton.getAttribute('aria-pressed')).toBe('true')
 
@@ -305,7 +293,6 @@ describe('formatting UI controls', () => {
       {
         start: 0,
         end: 2,
-        bold: true,
         underline: true,
         dot: true,
         color: 'green',
@@ -343,7 +330,7 @@ describe('formatting UI controls', () => {
       expect(row.className).toContain('justify-center')
     }
 
-    for (const label of ['Bold', 'Underline', 'Emphasis dot']) {
+    for (const label of ['Underline', 'Emphasis dot']) {
       const btn = container.querySelector(
         `button[aria-label="${label}"]`,
       ) as HTMLButtonElement
@@ -353,7 +340,7 @@ describe('formatting UI controls', () => {
     }
 
     const formatRow = container
-      .querySelector('button[aria-label="Bold"]')!
+      .querySelector('button[aria-label="Underline"]')!
       .closest('div.justify-between')!
     const colorRow = container
       .querySelector('[role="group"][aria-label="Text color"]')!
