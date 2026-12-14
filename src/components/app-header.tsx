@@ -12,6 +12,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Button } from './ui/button'
 import {
   CheckIcon,
+  ChevronDownIcon,
   ChevronsUpDownIcon,
   EyeIcon,
   EyeOffIcon,
@@ -29,6 +30,7 @@ import {
   XIcon,
 } from 'lucide-react'
 import { canUseKaraoke } from '@/lib/karaoke'
+import { useCursorStore } from '@/lib/stores/cursor-store'
 import { useDocumentStore } from '@/lib/stores/document-store'
 import { useHistoryStore } from '@/lib/stores/history-store'
 import { useKaraokeStore } from '@/lib/stores/karaoke-store'
@@ -47,6 +49,7 @@ import { cn } from '@/lib/utils'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { AccountMenu } from './account-menu'
 import { ImportTranscriptDialog } from './import-transcript-dialog'
+import { RenameProjectDialog } from './rename-project-dialog'
 import {
   EmphasisDotIcon,
   HighlightSwatches,
@@ -58,15 +61,27 @@ export function AppHeader() {
   const narrow = useIsMobile()
   const mobileChromeHidden = useUiStore((state) => state.mobileChromeHidden)
   const activeId = useProjectsStore((state) => state.activeId)
+  const activeProjectTitle = useProjectsStore(
+    (state) => state.getActiveProject().title,
+  )
   const karaokeActive = useKaraokeStore(
     (state) => state.active && state.projectId === activeId,
   )
   const [editingTitle, setEditingTitle] = useState(false)
-  const hidden = narrow && mobileChromeHidden && !editingTitle
+  const [renameOpen, setRenameOpen] = useState(false)
+  const hidden = narrow && mobileChromeHidden && !renameOpen
 
   useEffect(() => {
-    if (karaokeActive) setEditingTitle(false)
+    if (karaokeActive) {
+      setEditingTitle(false)
+      setRenameOpen(false)
+    }
   }, [karaokeActive])
+
+  const setTitleEditing = (next: boolean) => {
+    if (karaokeActive) return
+    setEditingTitle(next)
+  }
 
   const content = (
     <>
@@ -77,21 +92,32 @@ export function AppHeader() {
             <img src="/favicon.ico" alt="All projects" width={20} height={20} />
           </Link>
         </Button>
-        <Separator
-          orientation="vertical"
-          className="mx-1 data-[orientation=vertical]:h-4"
-        />
-        <EditableTitle
-          narrow={narrow}
-          disabled={karaokeActive}
-          isEditing={editingTitle}
-          setIsEditing={(next) => {
-            if (karaokeActive) return
-            if (next) useUiStore.getState().setMobileChromeHidden(false)
-            setEditingTitle(next)
-          }}
-        />
-        <ProjectSwitcher />
+        {!narrow && (
+          <Separator
+            orientation="vertical"
+            className="mx-1 data-[orientation=vertical]:h-4"
+          />
+        )}
+        {narrow ? (
+          <ProjectSwitcher
+            narrow
+            canRename={!karaokeActive}
+            onRename={() => {
+              if (karaokeActive) return
+              useUiStore.getState().setMobileChromeHidden(false)
+              setRenameOpen(true)
+            }}
+          />
+        ) : (
+          <>
+            <EditableTitle
+              disabled={karaokeActive}
+              isEditing={editingTitle}
+              setIsEditing={setTitleEditing}
+            />
+            <ProjectSwitcher />
+          </>
+        )}
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-1">
         {narrow ? <MobileQuickActions /> : <DesktopQuickActions />}
@@ -102,21 +128,31 @@ export function AppHeader() {
 
   if (narrow) {
     return (
-      <header
-        aria-hidden={hidden || undefined}
-        inert={hidden || undefined}
-        className={cn(
-          'fixed inset-x-0 top-0 z-30 border-b bg-background/92 pt-[env(safe-area-inset-top)] backdrop-blur-md transition-transform duration-200 ease-out',
-          hidden ? '-translate-y-full pointer-events-none' : 'translate-y-0',
-        )}
-      >
-        <div className="flex h-12 items-center gap-1.5 px-3">{content}</div>
-      </header>
+      <>
+        <header
+          aria-hidden={hidden || undefined}
+          inert={hidden || undefined}
+          className={cn(
+            'fixed inset-x-0 top-0 z-30 border-b bg-background/92 pt-[env(safe-area-inset-top)] backdrop-blur-md transition-transform duration-200 ease-out',
+            hidden ? '-translate-y-full pointer-events-none' : 'translate-y-0',
+          )}
+        >
+          <div className="flex h-12 items-center gap-1.5 px-3">{content}</div>
+        </header>
+        <RenameProjectDialog
+          open={renameOpen && !karaokeActive}
+          title={activeProjectTitle}
+          onOpenChange={setRenameOpen}
+          onSave={(title) =>
+            useProjectsStore.getState().setActiveProjectAttribute({ title })
+          }
+        />
+      </>
     )
   }
 
   return (
-    <header className="relative z-20 flex h-12 shrink-0 items-center gap-2 border-b bg-background px-4">
+    <header className="sticky top-0 z-20 flex h-12 shrink-0 items-center gap-2 border-b bg-background px-4">
       {content}
     </header>
   )
@@ -396,8 +432,11 @@ function MobileQuickActions() {
   const karaokeActive = useKaraokeStore(
     (state) => state.active && state.projectId === activeId,
   )
+  const focused = useCursorStore((state) => state.focused)
   const pastLength = useHistoryStore((state) => state.past.length)
   const futureLength = useHistoryStore((state) => state.future.length)
+  const showUndoRedo =
+    !karaokeActive && (focused || pastLength > 0 || futureLength > 0)
   const showPinyin = useDocumentStore((state) => state.showPinyin)
   const pinyinMode = useDocumentStore((state) => state.pinyinMode)
   const peeking = useRevealStore((state) => state.peeking)
@@ -427,7 +466,7 @@ function MobileQuickActions() {
 
   return (
     <>
-      {!karaokeActive && (
+      {showUndoRedo && (
         <>
           <Button
             variant="ghost"
@@ -497,12 +536,23 @@ function MobileQuickActions() {
 // projects listed in the switcher
 const RECENT_PROJECTS = 8
 
+interface ProjectSwitcherProps {
+  narrow?: boolean
+  canRename?: boolean
+  onRename?: () => void
+}
+
 // Jumps to another project without going back to the overview
-function ProjectSwitcher() {
+function ProjectSwitcher({
+  narrow = false,
+  canRename = false,
+  onRename,
+}: ProjectSwitcherProps) {
   const projects = useProjectsStore((state) => state.projects)
   const activeId = useProjectsStore((state) => state.activeId)
   const navigate = useNavigate()
   const [importOpen, setImportOpen] = useState(false)
+  const suppressCloseAutoFocus = useRef(false)
 
   const activeProject = projects.find((p) => p.id === activeId)
   const recentActive = projects
@@ -517,11 +567,48 @@ function ProjectSwitcher() {
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-sm" title="Switch project">
-            <ChevronsUpDownIcon className="size-4" />
-          </Button>
+          {narrow ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              title="Switch project"
+              className="min-w-0 max-w-full shrink gap-1 px-2 has-[>svg]:px-2"
+            >
+              <span className="truncate font-medium">
+                {activeProject?.title}
+              </span>
+              <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
+            </Button>
+          ) : (
+            <Button variant="ghost" size="icon-sm" title="Switch project">
+              <ChevronsUpDownIcon className="size-4" />
+            </Button>
+          )}
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="w-56">
+        <DropdownMenuContent
+          align="start"
+          className="w-56"
+          onCloseAutoFocus={(e) => {
+            if (suppressCloseAutoFocus.current) {
+              suppressCloseAutoFocus.current = false
+              e.preventDefault()
+            }
+          }}
+        >
+          {narrow && canRename && onRename && (
+            <>
+              <DropdownMenuItem
+                onSelect={() => {
+                  suppressCloseAutoFocus.current = true
+                  onRename()
+                }}
+              >
+                <PencilIcon />
+                Rename project
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </>
+          )}
           <DropdownMenuLabel className="text-xs text-muted-foreground">
             Recent projects
           </DropdownMenuLabel>
@@ -600,14 +687,12 @@ function SettingsToggle() {
 }
 
 interface EditableTitleProps {
-  narrow: boolean
   disabled?: boolean
   isEditing: boolean
   setIsEditing: (editing: boolean) => void
 }
 
 function EditableTitle({
-  narrow,
   disabled,
   isEditing,
   setIsEditing,
@@ -619,12 +704,7 @@ function EditableTitle({
 
   if (disabled) {
     return (
-      <span
-        className={cn(
-          'min-w-0 truncate px-2 text-sm font-medium text-foreground',
-          narrow && 'max-w-[140px]',
-        )}
-      >
+      <span className="min-w-0 truncate px-2 text-sm font-medium text-foreground">
         {activeProject.title}
       </span>
     )
@@ -636,18 +716,18 @@ function EditableTitle({
       autoFocus
       value={activeProject.title}
       onChange={(e) => setActiveProjectAttribute({ title: e.target.value })}
-      className={cn(
-        'min-w-0 flex-1 border px-2 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none',
-        narrow ? 'max-w-[140px]' : 'max-w-[180px]',
-      )}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === 'Escape') {
+          e.preventDefault()
+          setIsEditing(false)
+        }
+      }}
+      className="min-w-0 max-w-[180px] flex-1 border px-2 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
       onBlur={() => setIsEditing(false)}
     />
   ) : (
     <Button
-      className={cn(
-        'min-w-0 shrink has-[>svg]:px-2',
-        narrow && 'max-w-[140px]',
-      )}
+      className="min-w-0 shrink has-[>svg]:px-2"
       onClick={() => setIsEditing(true)}
       variant="ghost"
       size="sm"

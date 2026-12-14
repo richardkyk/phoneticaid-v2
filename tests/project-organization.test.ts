@@ -247,6 +247,7 @@ describe('useProjectsStore tags and archive', () => {
       cursor: 100,
       projects: [],
       settings: null,
+      conflicts: [],
     })
 
     await useSyncStore.getState().syncNow()
@@ -259,5 +260,56 @@ describe('useProjectsStore tags and archive', () => {
     expect(sentTagged.data?.archived).toBe(true)
     expect('tags' in (sentPlain.data ?? {})).toBe(false)
     expect('archived' in (sentPlain.data ?? {})).toBe(false)
+  })
+
+  it('backfills tags, archived, and source when local and remote share the same timestamp', () => {
+    const existing = makeProject('backfill-1', { lastUpdated: 5000 })
+    useProjectsStore.setState({
+      projects: [existing],
+      activeId: 'backfill-1',
+    })
+
+    useProjectsStore.getState().applySynced([
+      {
+        id: 'backfill-1',
+        updatedAt: 5000,
+        deleted: false,
+        data: {
+          title: existing.title,
+          text: '你好',
+          doc: { ...existing.doc },
+          tags: ['YouTube', 'Songs'],
+          archived: true,
+          source: {
+            kind: 'youtube',
+            url: 'https://www.youtube.com/watch?v=cLdot3IoKYA',
+            videoId: 'cLdot3IoKYA',
+            language: 'zh',
+            method: 'gemini',
+            provider: 'gemini-3.8-flash',
+          },
+        },
+      },
+    ])
+
+    const updated = useProjectsStore
+      .getState()
+      .projects.find((p) => p.id === 'backfill-1')!
+    expect(updated.tags).toEqual(['YouTube', 'Songs'])
+    expect(updated.archived).toBe(true)
+    expect(updated.source?.kind).toBe('youtube')
+    expect(updated.source?.videoId).toBe('cLdot3IoKYA')
+  })
+
+  it('resets persisted sync cursor on v0 -> v1 migration so older devices backfill metadata', () => {
+    const migrate = useSyncStore.persist.getOptions().migrate!
+    const migrated = migrate(
+      { userId: 'u1', cursor: 999999, pushed: { p1: 5000 } },
+      0,
+    ) as { userId: string; cursor: number; pushed: Record<string, number> }
+
+    expect(migrated.cursor).toBe(0)
+    expect(migrated.userId).toBe('u1')
+    expect(migrated.pushed).toEqual({ p1: 5000 })
   })
 })

@@ -1,8 +1,10 @@
+import { HistoryIcon } from 'lucide-react'
 import { useUiStore } from '@/lib/stores/ui-store'
 import type { PanelTab } from '@/lib/stores/ui-store'
 import { cn } from '@/lib/utils'
 import { AccountMenu } from './account-menu'
 import { SourceToolbar } from './source-toolbar'
+import { Button } from './ui/button'
 import {
   LayoutToolbar,
   PinyinToolbar,
@@ -67,6 +69,18 @@ export function SettingsPanel(props: SettingsPanelProps) {
         </div>
         {props.inDrawer && (
           <div className="flex shrink-0 items-center gap-0.5">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              title="Version history"
+              aria-label="Version history"
+              onClick={() => {
+                useUiStore.getState().setSettingsDrawerOpen(false)
+                useUiStore.getState().setVersionHistoryOpen(true)
+              }}
+            >
+              <HistoryIcon />
+            </Button>
             <ThemeMenu />
             <PrintButton />
             <AccountMenu icon />

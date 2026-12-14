@@ -9,6 +9,7 @@ import {
 } from '@/lib/stores/piece-table-store'
 import { keyToCaretMove } from '@/lib/geometry'
 import { useCameraStore } from '@/lib/stores/camera-store'
+import { shouldAutoFocusEditor } from '@/hooks/use-mobile'
 import { isEditMenuInteracting, useEditMenuStore } from './edit-menu'
 import React, { useEffect, useRef } from 'react'
 
@@ -156,7 +157,10 @@ export const HiddenInput = (props: HiddenInputProps) => {
     ]
     // autoFocus may have focused the input before React attached the focus handler
     setFocused(document.activeElement === inputEl && document.hasFocus())
-    return () => unsubscribes.forEach((unsubscribe) => unsubscribe())
+    return () => {
+      unsubscribes.forEach((unsubscribe) => unsubscribe())
+      setFocused(false)
+    }
   }, [])
 
   // Replay iOS keyboard spacebar trackpad cursor movements as document arrow moves.
@@ -307,7 +311,7 @@ export const HiddenInput = (props: HiddenInputProps) => {
 
   return (
     <textarea
-      autoFocus
+      autoFocus={shouldAutoFocusEditor()}
       ref={props.ref}
       wrap="off"
       className="pointer-events-none fixed resize-none overflow-hidden whitespace-pre bg-transparent p-0 text-base leading-[24px] text-transparent caret-transparent opacity-[0.01] outline-none selection:bg-transparent data-[composing]:whitespace-normal data-[composing]:leading-normal data-[composing]:bg-card data-[composing]:text-foreground data-[composing]:caret-auto data-[composing]:opacity-100 data-[composing]:shadow-[0_0_0_1px_var(--border)]"

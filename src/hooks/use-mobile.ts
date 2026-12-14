@@ -1,6 +1,17 @@
 import * as React from 'react'
 
-const MOBILE_BREAKPOINT = 768
+export const MOBILE_BREAKPOINT = 768
+
+export function shouldAutoFocusEditor(): boolean {
+  if (typeof window === 'undefined') return true
+  if (
+    window.innerWidth < MOBILE_BREAKPOINT ||
+    Boolean(window.matchMedia?.('(pointer: coarse)').matches)
+  ) {
+    return false
+  }
+  return true
+}
 
 export function useIsMobile() {
   const [isMobile, setIsMobile] = React.useState<boolean | undefined>(undefined)

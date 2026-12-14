@@ -125,7 +125,7 @@ export function SourceToolbar() {
           </div>
         </SettingRow>
       )}
-      {showKaraoke && (
+      {showKaraoke ? (
         <SettingRow>
           <div className="flex min-h-8 items-center justify-between gap-2">
             <ControlLabel
@@ -148,6 +148,22 @@ export function SourceToolbar() {
             </Button>
           </div>
         </SettingRow>
+      ) : (
+        source.kind === 'youtube' &&
+        source.videoId &&
+        !project.importJob && (
+          <SettingRow>
+            <div className="flex min-h-8 items-center justify-between gap-2">
+              <ControlLabel
+                label="Karaoke"
+                hint="This import has no line timings yet. Re-import to enable synced Karaoke playback."
+              />
+              <span className="text-xs text-muted-foreground">
+                Re-import to sync
+              </span>
+            </div>
+          </SettingRow>
+        )
       )}
       {showReimport && (
         <SettingRow>

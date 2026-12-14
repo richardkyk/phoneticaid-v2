@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import {
   AlertCircleIcon,
   ArchiveIcon,
   ArchiveRestoreIcon,
+  ChevronDownIcon,
   CopyIcon,
   FileAudioIcon,
   Loader2Icon,
@@ -23,8 +24,16 @@ import { reimportProject, retryProjectImport } from '@/lib/transcribe/retry'
 import { canReimportSource } from '@/lib/transcribe/source-meta'
 import { getText } from '@/lib/piece-table'
 import { pageSize } from '@/lib/geometry'
+import {
+  INITIAL_CHROME_STATE,
+  INITIAL_WINDOW_SCROLL_STATE,
+  stepWindowScrollChrome,
+} from '@/lib/mobile-chrome'
+import type { WindowScrollChromeState } from '@/lib/mobile-chrome'
 import { cn } from '@/lib/utils'
+import { useIsMobile } from '@/hooks/use-mobile'
 import { Button } from './ui/button'
+import { ButtonGroup } from './ui/button-group'
 import { AccountMenu } from './account-menu'
 import { EditTagsDialog } from './edit-tags-dialog'
 import { ImportTranscriptDialog } from './import-transcript-dialog'
@@ -60,12 +69,70 @@ const THUMBNAIL_HEIGHT = 128
 
 // Every project, most recently edited first, each opening its workspace
 export function ProjectsOverview() {
+  const narrow = useIsMobile()
   const projects = useProjectsStore((state) => state.projects)
   const navigate = useNavigate()
+  const [createMenuOpen, setCreateMenuOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
   const [view, setView] = useState<ProjectView>('active')
   const [selectedTag, setSelectedTag] = useState<string | null>(null)
   const [taggingProjectId, setTaggingProjectId] = useState<string | null>(null)
+  const [headerHidden, setHeaderHidden] = useState(false)
+  const scrollChromeRef = useRef<WindowScrollChromeState>(
+    INITIAL_WINDOW_SCROLL_STATE,
+  )
+  const headerLockedVisible =
+    createMenuOpen || importOpen || taggingProjectId !== null
+  const headerLockedVisibleRef = useRef(headerLockedVisible)
+
+  useEffect(() => {
+    if (!narrow) {
+      scrollChromeRef.current = INITIAL_WINDOW_SCROLL_STATE
+      setHeaderHidden(false)
+      return
+    }
+
+    scrollChromeRef.current = {
+      chrome: INITIAL_CHROME_STATE,
+      lastScrollY: Math.max(0, window.scrollY),
+    }
+    setHeaderHidden(false)
+
+    const onScroll = () => {
+      const maxScrollY = Math.max(
+        0,
+        document.documentElement.scrollHeight - window.innerHeight,
+      )
+      const prev = scrollChromeRef.current
+      const next = stepWindowScrollChrome(
+        prev,
+        window.scrollY,
+        maxScrollY,
+        headerLockedVisibleRef.current,
+      )
+      if (next !== prev) {
+        scrollChromeRef.current = next
+        if (next.chrome.hidden !== prev.chrome.hidden) {
+          setHeaderHidden(next.chrome.hidden)
+        }
+      }
+    }
+
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+    }
+  }, [narrow])
+
+  useEffect(() => {
+    headerLockedVisibleRef.current = headerLockedVisible
+    if (!narrow || !headerLockedVisible) return
+    scrollChromeRef.current = {
+      chrome: INITIAL_CHROME_STATE,
+      lastScrollY: scrollChromeRef.current.lastScrollY,
+    }
+    setHeaderHidden(false)
+  }, [narrow, headerLockedVisible])
 
   const newProject = () => {
     const project = useProjectsStore.getState().addProject()
@@ -104,25 +171,63 @@ export function ProjectsOverview() {
     )
   }
 
+  const hidden = narrow && headerHidden && !headerLockedVisible
+
   return (
     <div className="min-h-svh bg-[var(--canvas-bg)]">
-      <header className="flex h-14 items-center gap-2 border-b bg-background px-6">
-        <img src="/favicon.ico" alt="" width={24} height={24} />
-        <span className="font-medium">PhoneticAid</span>
-        <div className="ml-auto flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setImportOpen(true)}
-          >
-            <FileAudioIcon />
-            Import
-          </Button>
-          <Button size="sm" onClick={newProject}>
-            <PlusIcon />
-            New project
-          </Button>
-          <AccountMenu />
+      <header
+        aria-hidden={hidden || undefined}
+        inert={hidden || undefined}
+        className={
+          narrow
+            ? cn(
+                'sticky top-0 z-30 border-b bg-background/92 pt-[env(safe-area-inset-top)] backdrop-blur-md transition-transform duration-200 ease-out',
+                hidden
+                  ? '-translate-y-full pointer-events-none'
+                  : 'translate-y-0',
+              )
+            : 'border-b bg-background'
+        }
+      >
+        <div className="flex h-14 items-center gap-2 px-4 sm:px-6">
+          <img
+            src="/favicon.ico"
+            alt=""
+            width={24}
+            height={24}
+            className="shrink-0"
+          />
+          <span className="truncate font-medium">PhoneticAid</span>
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            <ButtonGroup>
+              <Button size="sm" onClick={newProject}>
+                <PlusIcon />
+                New project
+              </Button>
+              <DropdownMenu
+                open={createMenuOpen}
+                onOpenChange={setCreateMenuOpen}
+              >
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    size="icon-sm"
+                    className="relative before:absolute before:inset-y-1.5 before:left-0 before:w-px before:bg-primary-foreground/25"
+                    aria-label="More create options"
+                    title="More create options"
+                  >
+                    <ChevronDownIcon className="size-3.5" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onSelect={() => setImportOpen(true)}>
+                    <FileAudioIcon />
+                    Import YouTube / audio
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </ButtonGroup>
+            <AccountMenu icon={narrow} />
+          </div>
         </div>
       </header>
       <main className="mx-auto max-w-6xl p-6">
