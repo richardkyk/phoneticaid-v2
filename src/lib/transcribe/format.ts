@@ -216,6 +216,241 @@ export function acceptCleanedTranscript(
 
 const JSON_FENCE_RE = /^```(?:json)?\s*([\s\S]*?)\s*```$/i
 
+const TIMESTAMP_CLOCK_RE = /^(\d{1,3}):(\d{1,2})(?::(\d{1,2}))?(?:\.(\d+))?$/
+
+export const GEMINI_CHUNK_STEP_SEC = 60
+export const GEMINI_CHUNK_OVERLAP_SEC = 8
+export const GEMINI_CHUNK_MIN_DURATION_SEC = 75
+export const GEMINI_CHUNK_MAX_DURATION_SEC = 12 * 60
+const GEMINI_CHUNK_MIN_TAIL_SEC = 15
+const GEMINI_SEAM_DEDUPE_MS = 2500
+
+export interface GeminiTimeChunk {
+  windowStartSec: number
+  windowEndSec: number
+  ownStartMs: number
+  ownEndMs: number
+}
+
+function parseGeminiJson(
+  raw: string,
+): { ok: true; value: unknown } | { ok: false } {
+  const trimmed = raw.trim()
+  if (!trimmed) return { ok: false }
+
+  const fenced = trimmed.match(JSON_FENCE_RE)
+  const candidate = fenced ? fenced[1].trim() : trimmed
+
+  try {
+    return { ok: true, value: JSON.parse(candidate) }
+  } catch {
+    return { ok: false }
+  }
+}
+
+export function isEmptyGeminiSegmentsPayload(raw: string): boolean {
+  const parsed = parseGeminiJson(raw)
+  if (!parsed.ok) return false
+
+  if (Array.isArray(parsed.value)) {
+    return parsed.value.length === 0
+  }
+  if (typeof parsed.value === 'object' && parsed.value !== null) {
+    const segments = (parsed.value as { segments?: unknown }).segments
+    return Array.isArray(segments) && segments.length === 0
+  }
+  return false
+}
+
+export function parseGeminiContentType(
+  raw: string,
+): TranscribeContentType | undefined {
+  const parsed = parseGeminiJson(raw)
+  if (!parsed.ok || typeof parsed.value !== 'object' || parsed.value === null) {
+    return undefined
+  }
+  const contentType = (parsed.value as { contentType?: unknown }).contentType
+  return contentType === 'lyrics' || contentType === 'speech'
+    ? contentType
+    : undefined
+}
+
+export function buildGeminiTimeChunks(
+  durationSec: number,
+): Array<GeminiTimeChunk> {
+  if (
+    !Number.isFinite(durationSec) ||
+    durationSec <= GEMINI_CHUNK_MIN_DURATION_SEC ||
+    durationSec > GEMINI_CHUNK_MAX_DURATION_SEC
+  ) {
+    return []
+  }
+
+  const totalSec = Math.ceil(durationSec)
+  const windows: Array<{ windowStartSec: number; windowEndSec: number }> = []
+
+  for (let start = 0; start < totalSec; start += GEMINI_CHUNK_STEP_SEC) {
+    const isFinal =
+      totalSec - (start + GEMINI_CHUNK_STEP_SEC) <= GEMINI_CHUNK_MIN_TAIL_SEC
+    const windowEndSec = isFinal
+      ? totalSec
+      : Math.min(
+          totalSec,
+          start + GEMINI_CHUNK_STEP_SEC + GEMINI_CHUNK_OVERLAP_SEC,
+        )
+    windows.push({ windowStartSec: start, windowEndSec })
+    if (isFinal) break
+  }
+
+  return windows.map((window, i) => {
+    const prev = i > 0 ? windows[i - 1] : null
+    const next = i < windows.length - 1 ? windows[i + 1] : null
+    const ownStartMs = prev
+      ? Math.round(((window.windowStartSec + prev.windowEndSec) / 2) * 1000)
+      : 0
+    const ownEndMs = next
+      ? Math.round(((next.windowStartSec + window.windowEndSec) / 2) * 1000)
+      : Number.POSITIVE_INFINITY
+    return {
+      windowStartSec: window.windowStartSec,
+      windowEndSec: window.windowEndSec,
+      ownStartMs,
+      ownEndMs,
+    }
+  })
+}
+
+export function normalizeGeminiChunkSegments(
+  segments: ReadonlyArray<RawSegment>,
+  chunk: GeminiTimeChunk,
+): Array<RawSegment> {
+  if (segments.length === 0) return []
+
+  const windowStartMs = chunk.windowStartSec * 1000
+  const windowEndMs = chunk.windowEndSec * 1000
+  const windowDurationMs = windowEndMs - windowStartMs
+
+  let offsetMs = 0
+  if (chunk.windowStartSec >= 15) {
+    const allRelative = segments.every(
+      (seg) => seg.startMs < windowStartMs - 5000,
+    )
+    const maxEndMs = segments.reduce(
+      (max, seg) => Math.max(max, Math.max(seg.startMs, seg.endMs)),
+      0,
+    )
+    if (allRelative && maxEndMs <= windowDurationMs + 10_000) {
+      offsetMs = windowStartMs
+    }
+  }
+
+  const normalized: Array<RawSegment> = []
+  for (const seg of segments) {
+    const startMs = seg.startMs + offsetMs
+    const endMs = Math.max(startMs, seg.endMs + offsetMs)
+    if (startMs > windowEndMs + 2000 || endMs < windowStartMs - 2000) {
+      continue
+    }
+    if (startMs < chunk.ownStartMs || startMs >= chunk.ownEndMs) {
+      continue
+    }
+    normalized.push({ startMs, endMs, text: seg.text })
+  }
+  return normalized
+}
+
+function isSeamDuplicate(prev: RawSegment, next: RawSegment): boolean {
+  if (Math.abs(next.startMs - prev.startMs) > GEMINI_SEAM_DEDUPE_MS) {
+    return false
+  }
+  const normPrev = normalizeForComparison(prev.text)
+  const normNext = normalizeForComparison(next.text)
+  if (normPrev === normNext) return true
+  if (!normPrev || !normNext) return false
+  if (normPrev.includes(normNext) || normNext.includes(normPrev)) return true
+  return charOverlapRatio(normPrev, normNext) >= 0.7
+}
+
+export function mergeGeminiChunkResults(
+  results: ReadonlyArray<{
+    chunk: GeminiTimeChunk
+    segments?: ReadonlyArray<RawSegment>
+    contentType?: TranscribeContentType
+  }>,
+): { segments: Array<RawSegment>; contentType?: TranscribeContentType } {
+  const ordered = [...results].sort(
+    (a, b) => a.chunk.windowStartSec - b.chunk.windowStartSec,
+  )
+
+  const merged: Array<RawSegment> = []
+  let hasLyrics = false
+  let hasSpeech = false
+
+  for (const item of ordered) {
+    if (item.contentType === 'lyrics') hasLyrics = true
+    else if (item.contentType === 'speech') hasSpeech = true
+
+    if (!item.segments || item.segments.length === 0) continue
+
+    const normalized = normalizeGeminiChunkSegments(item.segments, item.chunk)
+    normalized.sort((a, b) => a.startMs - b.startMs)
+
+    for (const seg of normalized) {
+      const prev = merged[merged.length - 1]
+      if (prev) {
+        if (isSeamDuplicate(prev, seg)) continue
+        if (prev.endMs > seg.startMs) {
+          prev.endMs = Math.max(prev.startMs, seg.startMs)
+        }
+      }
+      merged.push(seg)
+    }
+  }
+
+  const contentType: TranscribeContentType | undefined = hasLyrics
+    ? 'lyrics'
+    : hasSpeech
+      ? 'speech'
+      : undefined
+
+  return {
+    segments: merged,
+    ...(contentType ? { contentType } : {}),
+  }
+}
+
+export function parseTimestampToMs(value: unknown): number | null {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) && value >= 0
+      ? Math.round(value * 1000)
+      : null
+  }
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  if (!trimmed) return null
+
+  const match = trimmed.match(TIMESTAMP_CLOCK_RE)
+  if (match) {
+    const [, first, second, third, frac] = match
+    const fracSeconds = frac ? Number(`0.${frac}`) : 0
+    const totalSeconds =
+      third !== undefined
+        ? Number(first) * 3600 +
+          Number(second) * 60 +
+          Number(third) +
+          fracSeconds
+        : Number(first) * 60 + Number(second) + fracSeconds
+    return Number.isFinite(totalSeconds) && totalSeconds >= 0
+      ? Math.round(totalSeconds * 1000)
+      : null
+  }
+
+  const numeric = Number(trimmed)
+  return Number.isFinite(numeric) && numeric >= 0
+    ? Math.round(numeric * 1000)
+    : null
+}
+
 export function parseGeminiSegments(raw: string): {
   segments?: Array<RawSegment>
   plainText?: string
@@ -224,15 +459,9 @@ export function parseGeminiSegments(raw: string): {
   const trimmed = raw.trim()
   if (!trimmed) return { plainText: '' }
 
-  const fenced = trimmed.match(JSON_FENCE_RE)
-  const candidate = fenced ? fenced[1].trim() : trimmed
-
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(candidate)
-  } catch {
-    return { plainText: trimmed }
-  }
+  const json = parseGeminiJson(trimmed)
+  if (!json.ok) return { plainText: trimmed }
+  const parsed = json.value
 
   let items: Array<unknown> | null = null
   let contentType: TranscribeContentType | undefined
@@ -256,24 +485,16 @@ export function parseGeminiSegments(raw: string): {
   for (const item of items) {
     if (typeof item !== 'object' || item === null) continue
     const record = item as Record<string, unknown>
-    const rawStart = record.startSec ?? record.start
-    const rawEnd = record.endSec ?? record.end
+    const rawStart = record.startTime ?? record.startSec ?? record.start
+    const rawEnd = record.endTime ?? record.endSec ?? record.end
     const rawText = record.text
 
-    if (
-      typeof rawStart !== 'number' ||
-      !Number.isFinite(rawStart) ||
-      rawStart < 0
-    ) {
-      continue
-    }
+    const startMs = parseTimestampToMs(rawStart)
+    if (startMs === null) continue
     if (typeof rawText !== 'string' || !rawText.trim()) continue
 
-    const startMs = Math.round(rawStart * 1000)
-    const endMs =
-      typeof rawEnd === 'number' && Number.isFinite(rawEnd)
-        ? Math.max(startMs, Math.round(rawEnd * 1000))
-        : startMs
+    const parsedEnd = parseTimestampToMs(rawEnd)
+    const endMs = parsedEnd !== null ? Math.max(startMs, parsedEnd) : startMs
 
     segments.push({ startMs, endMs, text: rawText.trim() })
   }

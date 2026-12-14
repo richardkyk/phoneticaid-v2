@@ -25,13 +25,21 @@ import {
   formatSourceKind,
   formatSourceMethod,
 } from '@/lib/transcribe/source-meta'
-import { transcribeYouTubeWithGemini } from '@/lib/transcribe/worker'
+import {
+  parseYouTubeWatchDurationSec,
+  transcribeYouTubeWithGemini,
+} from '@/lib/transcribe/worker'
 import {
   PUNCTUATION_SYSTEM_PROMPT,
   acceptCleanedTranscript,
   assembleTranscript,
+  buildGeminiTimeChunks,
+  isEmptyGeminiSegmentsPayload,
+  mergeGeminiChunkResults,
   needsPunctuationCleanup,
+  normalizeGeminiChunkSegments,
   parseGeminiSegments,
+  parseTimestampToMs,
 } from '@/lib/transcribe/format'
 import {
   LANGUAGE_REGISTRY,
@@ -641,6 +649,29 @@ describe('parseGeminiSegments', () => {
       segments: [
         { startMs: 0, endMs: 1500, text: '你好' },
         { startMs: 2000, endMs: 2000, text: '世界' },
+      ],
+    })
+  })
+
+  it('parses MM:SS.s and HH:MM:SS.s startTime/endTime strings without minute-rollover drift', () => {
+    expect(parseTimestampToMs('00:13.1')).toBe(13_100)
+    expect(parseTimestampToMs('01:11.2')).toBe(71_200)
+    expect(parseTimestampToMs('03:59.0')).toBe(239_000)
+    expect(parseTimestampToMs('1:02:03.5')).toBe(3_723_500)
+    expect(parseTimestampToMs('invalid')).toBeNull()
+
+    const raw = JSON.stringify({
+      contentType: 'lyrics',
+      segments: [
+        { startTime: '00:49.1', endTime: '00:54.6', text: '仍沒等回我的大明' },
+        { startTime: '01:11.2', endTime: '01:13.9', text: '金門的月照著戰船' },
+      ],
+    })
+    expect(parseGeminiSegments(raw)).toEqual({
+      contentType: 'lyrics',
+      segments: [
+        { startMs: 49_100, endMs: 54_600, text: '仍沒等回我的大明' },
+        { startMs: 71_200, endMs: 73_900, text: '金門的月照著戰船' },
       ],
     })
   })
@@ -1603,5 +1634,418 @@ describe('transcribeYouTubeWithGemini resilience', () => {
       fetchSpy.mockRestore()
       errorSpy.mockRestore()
     }
+  })
+})
+
+describe('Gemini time chunking and stitching helpers', () => {
+  it('returns no chunks for short, invalid, or over-limit durations', () => {
+    expect(buildGeminiTimeChunks(0)).toEqual([])
+    expect(buildGeminiTimeChunks(-12)).toEqual([])
+    expect(buildGeminiTimeChunks(Number.NaN)).toEqual([])
+    expect(buildGeminiTimeChunks(Number.POSITIVE_INFINITY)).toEqual([])
+    expect(buildGeminiTimeChunks(60)).toEqual([])
+    expect(buildGeminiTimeChunks(75)).toEqual([])
+    expect(buildGeminiTimeChunks(721)).toEqual([])
+  })
+
+  it('builds 4 overlapping windows with midpoint seam ownership for a 251s video', () => {
+    expect(buildGeminiTimeChunks(251)).toEqual([
+      {
+        windowStartSec: 0,
+        windowEndSec: 68,
+        ownStartMs: 0,
+        ownEndMs: 64_000,
+      },
+      {
+        windowStartSec: 60,
+        windowEndSec: 128,
+        ownStartMs: 64_000,
+        ownEndMs: 124_000,
+      },
+      {
+        windowStartSec: 120,
+        windowEndSec: 188,
+        ownStartMs: 124_000,
+        ownEndMs: 184_000,
+      },
+      {
+        windowStartSec: 180,
+        windowEndSec: 251,
+        ownStartMs: 184_000,
+        ownEndMs: Number.POSITIVE_INFINITY,
+      },
+    ])
+  })
+
+  it('extends the final chunk when remaining tail is <= 15s instead of creating a tiny trailing chunk', () => {
+    expect(buildGeminiTimeChunks(135)).toEqual([
+      {
+        windowStartSec: 0,
+        windowEndSec: 68,
+        ownStartMs: 0,
+        ownEndMs: 64_000,
+      },
+      {
+        windowStartSec: 60,
+        windowEndSec: 135,
+        ownStartMs: 64_000,
+        ownEndMs: Number.POSITIVE_INFINITY,
+      },
+    ])
+
+    expect(buildGeminiTimeChunks(136)).toEqual([
+      {
+        windowStartSec: 0,
+        windowEndSec: 68,
+        ownStartMs: 0,
+        ownEndMs: 64_000,
+      },
+      {
+        windowStartSec: 60,
+        windowEndSec: 128,
+        ownStartMs: 64_000,
+        ownEndMs: 124_000,
+      },
+      {
+        windowStartSec: 120,
+        windowEndSec: 136,
+        ownStartMs: 124_000,
+        ownEndMs: Number.POSITIVE_INFINITY,
+      },
+    ])
+  })
+
+  it('detects empty structured segment payloads without altering parseGeminiSegments fallback', () => {
+    expect(isEmptyGeminiSegmentsPayload('{"segments": []}')).toBe(true)
+    expect(
+      isEmptyGeminiSegmentsPayload('{"contentType":"lyrics","segments":[]}'),
+    ).toBe(true)
+    expect(isEmptyGeminiSegmentsPayload('```json\n{"segments": []}\n```')).toBe(
+      true,
+    )
+    expect(isEmptyGeminiSegmentsPayload('[]')).toBe(true)
+    expect(
+      isEmptyGeminiSegmentsPayload(
+        '{"segments":[{"startTime":"00:01.0","endTime":"00:02.0","text":"你好"}]}',
+      ),
+    ).toBe(false)
+    expect(isEmptyGeminiSegmentsPayload('plain text')).toBe(false)
+    expect(parseGeminiSegments('{"segments": []}')).toEqual({
+      plainText: '{"segments": []}',
+    })
+  })
+
+  it('shifts relative chunk timestamps to absolute video time and filters outside window or ownership', () => {
+    const chunk = {
+      windowStartSec: 120,
+      windowEndSec: 188,
+      ownStartMs: 124_000,
+      ownEndMs: 184_000,
+    }
+
+    const relativeNormalized = normalizeGeminiChunkSegments(
+      [
+        { startMs: 1_000, endMs: 3_000, text: '属于前一段归属' },
+        { startMs: 5_000, endMs: 9_000, text: '金門的月照著戰船' },
+        { startMs: 65_000, endMs: 67_000, text: '属于下一段归属' },
+      ],
+      chunk,
+    )
+    expect(relativeNormalized).toEqual([
+      { startMs: 125_000, endMs: 129_000, text: '金門的月照著戰船' },
+    ])
+
+    const absoluteNormalized = normalizeGeminiChunkSegments(
+      [
+        { startMs: 50_000, endMs: 52_000, text: '窗口外幻觉前' },
+        { startMs: 122_000, endMs: 123_500, text: '重叠区前归属' },
+        { startMs: 130_000, endMs: 128_000, text: '正常片段且结束时间矫正' },
+        { startMs: 184_000, endMs: 186_000, text: '下一段边界' },
+        { startMs: 205_000, endMs: 208_000, text: '窗口外幻觉后' },
+      ],
+      chunk,
+    )
+    expect(absoluteNormalized).toEqual([
+      { startMs: 130_000, endMs: 130_000, text: '正常片段且结束时间矫正' },
+    ])
+  })
+
+  it('deduplicates seam duplicates, keeps distinct adjacent lines, clamps overlapping endMs, and resolves contentType', () => {
+    const chunks = buildGeminiTimeChunks(251)
+    const merged = mergeGeminiChunkResults([
+      {
+        chunk: chunks[1],
+        contentType: 'lyrics',
+        segments: [
+          { startMs: 64_400, endMs: 67_500, text: '我從海上渡過萬重浪' },
+          { startMs: 66_000, endMs: 69_000, text: '借鹿耳門潮勢入台江' },
+          { startMs: 123_000, endMs: 126_500, text: '金門的月照著戰船。' },
+        ],
+      },
+      {
+        chunk: chunks[0],
+        contentType: 'speech',
+        segments: [
+          { startMs: 10_000, endMs: 14_000, text: '第一句歌詞' },
+          { startMs: 63_200, endMs: 66_000, text: '我從海上渡過萬重浪，' },
+        ],
+      },
+      {
+        chunk: chunks[2],
+        contentType: 'speech',
+        segments: [
+          { startMs: 124_200, endMs: 127_000, text: '金門的月照著戰船前' },
+          { startMs: 125_500, endMs: 129_000, text: '父親的降書擱在案前。' },
+        ],
+      },
+    ])
+
+    expect(merged.contentType).toBe('lyrics')
+    expect(merged.segments).toEqual([
+      { startMs: 10_000, endMs: 14_000, text: '第一句歌詞' },
+      { startMs: 63_200, endMs: 66_000, text: '我從海上渡過萬重浪，' },
+      { startMs: 66_000, endMs: 69_000, text: '借鹿耳門潮勢入台江' },
+      { startMs: 123_000, endMs: 125_500, text: '金門的月照著戰船。' },
+      { startMs: 125_500, endMs: 129_000, text: '父親的降書擱在案前。' },
+    ])
+
+    const speechOnly = mergeGeminiChunkResults([
+      {
+        chunk: chunks[0],
+        contentType: 'speech',
+        segments: [{ startMs: 1_000, endMs: 3_000, text: '大家好' }],
+      },
+      {
+        chunk: chunks[1],
+        segments: [{ startMs: 70_000, endMs: 72_000, text: '欢迎收听' }],
+      },
+    ])
+    expect(speechOnly.contentType).toBe('speech')
+  })
+})
+
+describe('transcribeYouTubeWithGemini chunked execution', () => {
+  const geminiJsonResponse = (payload: unknown) =>
+    new Response(
+      JSON.stringify({
+        candidates: [
+          {
+            content: {
+              parts: [{ text: JSON.stringify(payload) }],
+            },
+          },
+        ],
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    )
+
+  it('sends videoMetadata windows for a 251s video, handles an instrumental-only chunk, and merges segments in order', async () => {
+    const requestedOffsets: Array<{
+      startOffset?: string
+      endOffset?: string
+    }> = []
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async (_url, init) => {
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          contents?: Array<{
+            parts?: Array<{
+              videoMetadata?: { startOffset?: string; endOffset?: string }
+            }>
+          }>
+        }
+        const meta = body.contents?.[0]?.parts?.[0]?.videoMetadata
+        requestedOffsets.push(meta ?? {})
+
+        if (meta?.startOffset === '0s' && meta.endOffset === '68s') {
+          return geminiJsonResponse({
+            contentType: 'lyrics',
+            segments: [
+              { startTime: '00:13.0', endTime: '00:17.5', text: '第一段歌詞' },
+              {
+                startTime: '01:03.0',
+                endTime: '01:06.5',
+                text: '交界處重複句',
+              },
+            ],
+          })
+        }
+        if (meta?.startOffset === '60s' && meta.endOffset === '128s') {
+          return geminiJsonResponse({
+            contentType: 'lyrics',
+            segments: [
+              {
+                startTime: '01:04.2',
+                endTime: '01:07.0',
+                text: '交界處重複句',
+              },
+              { startTime: '01:30.0', endTime: '01:35.0', text: '第二段歌詞' },
+            ],
+          })
+        }
+        if (meta?.startOffset === '120s' && meta.endOffset === '188s') {
+          return geminiJsonResponse({
+            contentType: 'lyrics',
+            segments: [],
+          })
+        }
+        if (meta?.startOffset === '180s' && meta.endOffset === '251s') {
+          return geminiJsonResponse({
+            contentType: 'lyrics',
+            segments: [
+              { startTime: '00:12.0', endTime: '00:17.0', text: '尾聲副歌' },
+            ],
+          })
+        }
+        throw new Error(`Unexpected videoMetadata: ${JSON.stringify(meta)}`)
+      })
+
+    try {
+      const result = await transcribeYouTubeWithGemini(
+        'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        'zh',
+        undefined,
+        0,
+        251,
+      )
+
+      expect(fetchSpy).toHaveBeenCalledTimes(4)
+      expect(requestedOffsets).toEqual([
+        { startOffset: '0s', endOffset: '68s' },
+        { startOffset: '60s', endOffset: '128s' },
+        { startOffset: '120s', endOffset: '188s' },
+        { startOffset: '180s', endOffset: '251s' },
+      ])
+      expect(result.provider).toBe('gemini-3.8-flash')
+      expect(result.contentType).toBe('lyrics')
+      expect(result.segments).toEqual([
+        { startMs: 13_000, endMs: 17_500, text: '第一段歌詞' },
+        { startMs: 63_000, endMs: 66_500, text: '交界處重複句' },
+        { startMs: 90_000, endMs: 95_000, text: '第二段歌詞' },
+        { startMs: 192_000, endMs: 197_000, text: '尾聲副歌' },
+      ])
+    } finally {
+      fetchSpy.mockRestore()
+    }
+  })
+
+  it('uses single-pass without videoMetadata when durationSec is absent or <= 75s', async () => {
+    const capturedParts: Array<Record<string, unknown>> = []
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async (_url, init) => {
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          contents?: Array<{ parts?: Array<Record<string, unknown>> }>
+        }
+        capturedParts.push(body.contents?.[0]?.parts?.[0] ?? {})
+        return geminiJsonResponse({
+          contentType: 'speech',
+          segments: [
+            { startTime: '00:01.0', endTime: '00:04.0', text: '短片內容' },
+          ],
+        })
+      })
+
+    try {
+      const noDuration = await transcribeYouTubeWithGemini(
+        'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        'zh',
+        undefined,
+        0,
+      )
+      const shortDuration = await transcribeYouTubeWithGemini(
+        'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        'zh',
+        undefined,
+        0,
+        75,
+      )
+
+      expect(fetchSpy).toHaveBeenCalledTimes(2)
+      expect(capturedParts[0]).not.toHaveProperty('videoMetadata')
+      expect(capturedParts[1]).not.toHaveProperty('videoMetadata')
+      expect(noDuration.segments).toEqual([
+        { startMs: 1_000, endMs: 4_000, text: '短片內容' },
+      ])
+      expect(shortDuration.segments).toEqual([
+        { startMs: 1_000, endMs: 4_000, text: '短片內容' },
+      ])
+    } finally {
+      fetchSpy.mockRestore()
+    }
+  })
+
+  it('falls back to single-pass when a chunk drops to plainText on HTTP 400', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async (_url, init) => {
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          contents?: Array<{
+            parts?: Array<{
+              videoMetadata?: { startOffset?: string; endOffset?: string }
+            }>
+          }>
+          generationConfig?: unknown
+        }
+        const meta = body.contents?.[0]?.parts?.[0]?.videoMetadata
+        if (meta && body.generationConfig) {
+          return new Response(JSON.stringify({ error: { code: 400 } }), {
+            status: 400,
+          })
+        }
+        if (meta && !body.generationConfig) {
+          return new Response(
+            JSON.stringify({
+              candidates: [{ content: { parts: [{ text: '纯文本片段' }] } }],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          )
+        }
+        return geminiJsonResponse({
+          contentType: 'speech',
+          segments: [
+            {
+              startTime: '00:05.0',
+              endTime: '00:10.0',
+              text: '单次整段回退结果',
+            },
+          ],
+        })
+      })
+
+    try {
+      const result = await transcribeYouTubeWithGemini(
+        'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        'zh',
+        undefined,
+        0,
+        130,
+      )
+      expect(result.segments).toEqual([
+        { startMs: 5_000, endMs: 10_000, text: '单次整段回退结果' },
+      ])
+      expect(fetchSpy).toHaveBeenCalledTimes(5)
+    } finally {
+      fetchSpy.mockRestore()
+    }
+  })
+
+  it('extracts video duration from YouTube watch HTML lengthSeconds or ISO duration meta', () => {
+    expect(
+      parseYouTubeWatchDurationSec('{"videoDetails":{"lengthSeconds":"251"}}'),
+    ).toBe(251)
+    expect(
+      parseYouTubeWatchDurationSec(
+        '<meta itemprop="duration" content="PT4M11S">',
+      ),
+    ).toBe(251)
+    expect(
+      parseYouTubeWatchDurationSec(
+        '<meta itemprop="duration" content="PT1H2M3S">',
+      ),
+    ).toBe(3723)
+    expect(parseYouTubeWatchDurationSec('<html>no duration</html>')).toBe(
+      undefined,
+    )
   })
 })

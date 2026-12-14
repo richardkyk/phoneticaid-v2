@@ -10,9 +10,14 @@ import {
   PUNCTUATION_SYSTEM_PROMPT,
   acceptCleanedTranscript,
   assembleTranscript,
+  buildGeminiTimeChunks,
+  isEmptyGeminiSegmentsPayload,
+  mergeGeminiChunkResults,
   needsPunctuationCleanup,
+  parseGeminiContentType,
   parseGeminiSegments,
 } from './format'
+import type { GeminiTimeChunk } from './format'
 import {
   LANGUAGE_REGISTRY,
   MAX_AUDIO_BYTES,
@@ -85,6 +90,7 @@ interface InnertubePlayerResponse {
   }
   videoDetails?: {
     title?: string
+    lengthSeconds?: string | number
   }
   captions?: {
     playerCaptionsTracklistRenderer?: {
@@ -597,6 +603,113 @@ const GEMINI_TRANSCRIBE_MODELS = [
 
 const TRANSIENT_GEMINI_STATUSES = new Set([429, 500, 502, 503, 504])
 const GEMINI_RETRY_DELAY_MS = 1500
+const GEMINI_CHUNK_CONCURRENCY = 4
+
+const ISO_DURATION_RE = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/i
+
+export function parseYouTubeWatchDurationSec(html: string): number | undefined {
+  const lengthMatch = html.match(/"lengthSeconds"\s*:\s*"(\d+)"/)
+  if (lengthMatch) {
+    const parsed = Number(lengthMatch[1])
+    if (Number.isFinite(parsed) && parsed > 0) return parsed
+  }
+
+  const metaMatch = html.match(
+    /<meta\s+itemprop="duration"\s+content="([^"]+)"/i,
+  )
+  if (metaMatch) {
+    const iso = metaMatch[1].trim().match(ISO_DURATION_RE)
+    if (iso && (iso[1] || iso[2] || iso[3])) {
+      const total =
+        Number(iso[1] ?? 0) * 3600 +
+        Number(iso[2] ?? 0) * 60 +
+        Number(iso[3] ?? 0)
+      if (total > 0) return total
+    }
+  }
+
+  return undefined
+}
+
+async function fetchYouTubeWatchDurationSec(
+  url: string,
+  signal?: AbortSignal,
+): Promise<number | undefined> {
+  try {
+    const res = await fetch(url, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0',
+        'Accept-Language': 'en-US,en;q=0.9',
+      },
+      signal,
+    })
+    if (!res.ok) return undefined
+    const html = await res.text()
+    return parseYouTubeWatchDurationSec(html)
+  } catch (err) {
+    if (signal?.aborted) throw err
+    return undefined
+  }
+}
+
+function parseVideoDurationSec(raw: unknown): number | undefined {
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) && raw > 0 ? raw : undefined
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim()
+    if (!trimmed) return undefined
+    const parsed = Number(trimmed)
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined
+  }
+  return undefined
+}
+
+async function mapWithConcurrency<T, R>(
+  items: ReadonlyArray<T>,
+  concurrency: number,
+  fn: (item: T, index: number) => Promise<R>,
+  signal?: AbortSignal,
+): Promise<Array<R>> {
+  const results = new Array<R>(items.length)
+  let nextIndex = 0
+  let firstError: unknown = null
+  let hasError = false
+
+  const worker = async () => {
+    while (!hasError) {
+      if (signal?.aborted) {
+        if (!hasError) {
+          hasError = true
+          firstError =
+            signal.reason instanceof Error
+              ? signal.reason
+              : new DOMException('Aborted', 'AbortError')
+        }
+        return
+      }
+      const idx = nextIndex++
+      if (idx >= items.length) return
+      try {
+        results[idx] = await fn(items[idx], idx)
+      } catch (err) {
+        if (!hasError) {
+          hasError = true
+          firstError = err
+        }
+        return
+      }
+    }
+  }
+
+  const workerCount = Math.min(Math.max(1, concurrency), items.length)
+  await Promise.all(Array.from({ length: workerCount }, () => worker()))
+
+  if (hasError) {
+    throw firstError
+  }
+  return results
+}
 
 function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) {
@@ -638,11 +751,11 @@ const GEMINI_SEGMENT_GENERATION_CONFIG = {
         items: {
           type: 'OBJECT',
           properties: {
-            startSec: { type: 'NUMBER' },
-            endSec: { type: 'NUMBER' },
+            startTime: { type: 'STRING' },
+            endTime: { type: 'STRING' },
             text: { type: 'STRING' },
           },
-          required: ['startSec', 'endSec', 'text'],
+          required: ['startTime', 'endTime', 'text'],
         },
       },
     },
@@ -650,35 +763,58 @@ const GEMINI_SEGMENT_GENERATION_CONFIG = {
   },
 } as const
 
-export async function transcribeYouTubeWithGemini(
-  url: string,
-  language: TranscribeLanguage,
-  signal?: AbortSignal,
-  retryDelayMs = GEMINI_RETRY_DELAY_MS,
-): Promise<{
+interface GeminiTranscribeResult {
   segments?: Array<RawSegment>
   plainText?: string
   contentType?: TranscribeContentType
   provider: string
-}> {
+}
+
+async function transcribeYouTubeWindowWithGemini(
+  url: string,
+  language: TranscribeLanguage,
+  chunk: GeminiTimeChunk | null,
+  signal?: AbortSignal,
+  retryDelayMs = GEMINI_RETRY_DELAY_MS,
+): Promise<GeminiTranscribeResult> {
   const apiKey = env.GEMINI_API_KEY
   if (!apiKey) throw new Error('Gemini API key is not configured')
 
   const { label } = LANGUAGE_REGISTRY[language]
-  const structuredPrompt = [
-    `Transcribe the ${label} audio from this YouTube video verbatim with natural punctuation.`,
-    'Set contentType to "lyrics" if this is a song, singing, or musical chant, or "speech" if it is spoken narration, dialogue, a podcast, or a lecture.',
-    'For "lyrics", put one lyric line per segment matching the musical phrasing.',
-    'For "speech", split into short timed phrase or sentence segments suitable for synced playback.',
-    'Each segment must include startSec, endSec (in seconds), and text.',
-    'Do not translate, summarize, or add commentary.',
-  ].join(' ')
+  const structuredPrompt = chunk
+    ? [
+        `Transcribe the ${label} audio from this YouTube video clip covering ${chunk.windowStartSec}s to ${chunk.windowEndSec}s verbatim with natural punctuation.`,
+        'Set contentType to "lyrics" if this is a song, singing, or musical chant, or "speech" if it is spoken narration, dialogue, a podcast, or a lecture.',
+        'For "lyrics", put one lyric line per segment matching the musical phrasing and matching the exact moment each vocal line begins singing.',
+        'For "speech", split into short timed phrase or sentence segments suitable for synced playback.',
+        'Emit startTime and endTime as absolute video timestamps formatted strictly as MM:SS.s (for example "00:13.1" or "01:10.8" or "03:45.2", or HH:MM:SS.s for videos over an hour), and text.',
+        'If this clip contains only instrumental music or silence with no speech or singing, return an empty segments array.',
+        'Do not translate, summarize, or add commentary.',
+      ].join(' ')
+    : [
+        `Transcribe the ${label} audio from this YouTube video verbatim with natural punctuation.`,
+        'Set contentType to "lyrics" if this is a song, singing, or musical chant, or "speech" if it is spoken narration, dialogue, a podcast, or a lecture.',
+        'For "lyrics", put one lyric line per segment matching the musical phrasing and matching the exact moment each vocal line begins singing.',
+        'For "speech", split into short timed phrase or sentence segments suitable for synced playback.',
+        'Each segment must include startTime and endTime formatted strictly as MM:SS.s (for example "00:13.1" or "01:10.8" or "03:45.2", or HH:MM:SS.s for videos over an hour), and text.',
+        'Do not translate, summarize, or add commentary.',
+      ].join(' ')
   const plainPrompt = [
     `Transcribe the ${label} audio from this YouTube video verbatim.`,
     'If this is a song or lyrics, put each lyric line on its own line with blank lines between verses; if it is speech, use natural paragraphs with accurate punctuation.',
     'Do not translate, summarize, add timestamps, or include commentary.',
     'Return only the transcript text.',
   ].join(' ')
+
+  const mediaPart = chunk
+    ? {
+        fileData: { fileUri: url },
+        videoMetadata: {
+          startOffset: `${chunk.windowStartSec}s`,
+          endOffset: `${chunk.windowEndSec}s`,
+        },
+      }
+    : { fileData: { fileUri: url } }
 
   const errors: Array<string> = []
 
@@ -692,7 +828,7 @@ export async function transcribeYouTubeWithGemini(
           contents: [
             {
               parts: [
-                { fileData: { fileUri: url } },
+                mediaPart,
                 { text: structured ? structuredPrompt : plainPrompt },
               ],
             },
@@ -768,6 +904,14 @@ export async function transcribeYouTubeWithGemini(
     }
 
     if (usedStructured) {
+      if (chunk && isEmptyGeminiSegmentsPayload(rawText)) {
+        const contentType = parseGeminiContentType(rawText)
+        return {
+          segments: [],
+          ...(contentType ? { contentType } : {}),
+          provider: model,
+        }
+      }
       const parsed = parseGeminiSegments(rawText)
       return { ...parsed, provider: model }
     }
@@ -777,6 +921,70 @@ export async function transcribeYouTubeWithGemini(
   const rawErr = new Error(`Gemini transcription failed: ${errors.join('; ')}`)
   console.error('[transcribe] Gemini transcription failed', rawErr.message)
   throw new UserFacingTranscribeError(toUserFacingTranscribeError(rawErr))
+}
+
+export async function transcribeYouTubeWithGemini(
+  url: string,
+  language: TranscribeLanguage,
+  signal?: AbortSignal,
+  retryDelayMs = GEMINI_RETRY_DELAY_MS,
+  durationSec?: number,
+): Promise<GeminiTranscribeResult> {
+  if (!env.GEMINI_API_KEY) {
+    throw new Error('Gemini API key is not configured')
+  }
+
+  const chunks =
+    durationSec !== undefined ? buildGeminiTimeChunks(durationSec) : []
+
+  if (chunks.length > 1) {
+    const chunkResults = await mapWithConcurrency(
+      chunks,
+      GEMINI_CHUNK_CONCURRENCY,
+      async (chunk) => ({
+        chunk,
+        result: await transcribeYouTubeWindowWithGemini(
+          url,
+          language,
+          chunk,
+          signal,
+          retryDelayMs,
+        ),
+      }),
+      signal,
+    )
+
+    const allStructured = chunkResults.every(
+      (entry) => entry.result.segments !== undefined,
+    )
+    if (allStructured) {
+      const merged = mergeGeminiChunkResults(
+        chunkResults.map((entry) => ({
+          chunk: entry.chunk,
+          segments: entry.result.segments,
+          contentType: entry.result.contentType,
+        })),
+      )
+      if (merged.segments.length > 0) {
+        const provider =
+          chunkResults.find((entry) => (entry.result.segments?.length ?? 0) > 0)
+            ?.result.provider ?? chunkResults[0].result.provider
+        return {
+          segments: merged.segments,
+          ...(merged.contentType ? { contentType: merged.contentType } : {}),
+          provider,
+        }
+      }
+    }
+  }
+
+  return transcribeYouTubeWindowWithGemini(
+    url,
+    language,
+    null,
+    signal,
+    retryDelayMs,
+  )
 }
 
 function splitForPunctuation(text: string, maxChars: number): Array<string> {
@@ -1062,10 +1270,15 @@ export async function runYouTubePipeline(
       stage: 'transcribing',
       detail: 'Transcribing YouTube video with Gemini',
     })
+    const durationSec =
+      parseVideoDurationSec(player?.videoDetails?.lengthSeconds) ??
+      (await fetchYouTubeWatchDurationSec(input.url, signal))
     const gemini = await transcribeYouTubeWithGemini(
       input.url,
       input.language,
       signal,
+      undefined,
+      durationSec,
     )
     return finalizeTranscript({
       title,
