@@ -4,11 +4,13 @@ import { SettingsPanel } from '@/components/settings-panel'
 import { VersionHistoryDialog } from '@/components/version-history-dialog'
 import { Button } from '@/components/ui/button'
 import { Drawer, DrawerContent, DrawerTitle } from '@/components/ui/drawer'
+import { canUseKaraoke } from '@/lib/karaoke'
 import { useKaraokeStore } from '@/lib/stores/karaoke-store'
 import { useProjectsStore } from '@/lib/stores/projects-store'
 import { useUiStore } from '@/lib/stores/ui-store'
 import { formatDisplayImportError } from '@/lib/transcribe/errors'
 import { retryProjectImport } from '@/lib/transcribe/retry'
+import { cn } from '@/lib/utils'
 import { Link, createFileRoute, redirect } from '@tanstack/react-router'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { AlertCircleIcon, Loader2Icon, RotateCwIcon } from 'lucide-react'
@@ -37,6 +39,15 @@ function Workspace() {
     state.projects.find((p) => p.id === state.activeId),
   )
   const importJob = project?.importJob
+  const karaokeStoreActive = useKaraokeStore((s) => s.active)
+  const karaokeProjectId = useKaraokeStore((s) => s.projectId)
+  const karaokeActive = Boolean(
+    project &&
+    karaokeStoreActive &&
+    karaokeProjectId === project.id &&
+    canUseKaraoke(project.source) &&
+    !project.importJob,
+  )
   const [retrying, setRetrying] = useState(false)
   const [drawerEl, setDrawerEl] = useState<HTMLDivElement | null>(null)
 
@@ -138,12 +149,19 @@ function Workspace() {
   }, [])
 
   return (
-    // fixed to the viewport so the canvas scrolls rather than the page, and
-    // the page has nothing to scroll (iOS scrolls it to show a focused input)
-    <div className="fixed inset-0 flex flex-col overflow-hidden bg-background">
+    // fixed to the viewport in editor mode so the canvas scrolls rather than the
+    // page (iOS scrolls the page to show a focused input); in karaoke mode the
+    // page scrolls natively so mobile Safari collapses its address bar
+    <div
+      className={
+        karaokeActive
+          ? 'flex min-h-dvh flex-col bg-background'
+          : 'fixed inset-0 flex flex-col overflow-hidden bg-background'
+      }
+    >
       <AppHeader />
-      <div className="relative flex min-h-0 flex-1">
-        <div className="min-w-0 flex-1">
+      <div className={cn('relative flex flex-1', !karaokeActive && 'min-h-0')}>
+        <div className={cn('min-w-0 flex-1', karaokeActive && 'flex flex-col')}>
           {importJob?.status === 'queued' || importJob?.status === 'running' ? (
             <div className="flex h-full flex-col items-center justify-center gap-3 bg-[var(--canvas-bg)] p-6 text-center">
               <Loader2Icon className="size-8 animate-spin text-[var(--brand)]" />
@@ -182,7 +200,13 @@ function Workspace() {
             <Document />
           )}
         </div>
-        {!narrow && settingsOpen && <SettingsPanel />}
+        {!narrow && settingsOpen && (
+          <SettingsPanel
+            className={
+              karaokeActive ? 'sticky top-12 h-[calc(100dvh-3rem)]' : undefined
+            }
+          />
+        )}
         {/* on narrow screens it's a drawer from the bottom, leaving the top
         of the page in view. The pages can still be panned and zoomed under
         it, and tapping them closes it (see editor.tsx) */}

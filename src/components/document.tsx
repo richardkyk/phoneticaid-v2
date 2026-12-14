@@ -1,17 +1,26 @@
-import { getLayout, paginate, positionToGrid } from '@/lib/layout'
+import { getLayout, paginate } from '@/lib/layout'
 import { charRect } from '@/lib/geometry'
-import { canUseKaraoke, findActiveSegmentIndex } from '@/lib/karaoke'
+import {
+  canUseKaraoke,
+  clampSyncOffsetMs,
+  findActiveSegmentIndex,
+  karaokeHighlightTimeMs,
+} from '@/lib/karaoke'
+import type { DocumentStore } from '@/lib/stores/document-store'
 import { useDocumentStore } from '@/lib/stores/document-store'
 import { useKaraokeStore } from '@/lib/stores/karaoke-store'
 import { Page } from './page'
 import { Editor } from './editor'
 import { KaraokePlayer } from './karaoke-player'
+import { KaraokeView } from './karaoke-view'
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { useShallow } from 'zustand/react/shallow'
+import type { Project } from '@/lib/stores/projects-store'
 import { useProjectsStore } from '@/lib/stores/projects-store'
 import { PAGE_GAP, pageTop, useCameraStore } from '@/lib/stores/camera-store'
 import { useCanvas } from './canvas'
 import { ZoomControls } from './zoom-controls'
+import type { TextAnalysis } from '@/lib/words'
 import { getAnalysis } from '@/lib/words'
 import { useLexiconStore } from '@/lib/hsk'
 import { usePeekKey } from './reading-aids'
@@ -28,19 +37,19 @@ export const Document = () => {
   const project = useProjectsStore((state) => state.getActiveProject())
   const karaokeStoreActive = useKaraokeStore((state) => state.active)
   const karaokeProjectId = useKaraokeStore((state) => state.projectId)
-  const karaokeCurrentMs = useKaraokeStore((state) => state.currentMs)
-  const karaokeAutoFollow = useKaraokeStore((state) => state.autoFollow)
   const karaokeAvailable = canUseKaraoke(project.source) && !project.importJob
   const karaokeActive =
     karaokeStoreActive && karaokeProjectId === project.id && karaokeAvailable
   const segments = project.source?.segments
-  const activeSegmentIndex =
+  const syncOffsetMs = clampSyncOffsetMs(project.source?.syncOffsetMs)
+  const activeSegmentIndex = useKaraokeStore((state) =>
     karaokeActive && segments?.length
-      ? findActiveSegmentIndex(segments, karaokeCurrentMs)
-      : -1
-  const activeSegment =
-    activeSegmentIndex >= 0 && segments ? segments[activeSegmentIndex] : null
-  const layout = getLayout(project.pt, document.columns)
+      ? findActiveSegmentIndex(
+          segments,
+          karaokeHighlightTimeMs(state.currentMs, syncOffsetMs),
+        )
+      : -1,
+  )
   // words and their pinyin, redone once the word list has loaded
   const lexicon = useLexiconStore((state) => state.lexicon)
   useEffect(() => {
@@ -60,6 +69,59 @@ export const Document = () => {
   }, [document.script])
   usePeekKey()
 
+  useEffect(() => {
+    if (
+      karaokeStoreActive &&
+      (karaokeProjectId !== project.id || !karaokeAvailable)
+    ) {
+      useKaraokeStore.getState().exit()
+    }
+  }, [karaokeStoreActive, karaokeProjectId, project.id, karaokeAvailable])
+
+  if (karaokeActive) {
+    return (
+      <div className="relative flex min-h-full flex-1 flex-col bg-[var(--paper-bg)]">
+        <div className="relative flex-1">
+          <KaraokeView
+            project={project}
+            document={document}
+            analysis={analysis}
+            display={display}
+            activeSegmentIndex={activeSegmentIndex}
+          />
+        </div>
+        <KaraokePlayer
+          project={project}
+          activeSegmentIndex={activeSegmentIndex}
+        />
+      </div>
+    )
+  }
+
+  return (
+    <DocumentCanvas
+      project={project}
+      document={document}
+      analysis={analysis}
+      display={display}
+    />
+  )
+}
+
+interface DocumentCanvasProps {
+  project: Project
+  document: DocumentStore
+  analysis: TextAnalysis
+  display: string | null
+}
+
+function DocumentCanvas({
+  project,
+  document,
+  analysis,
+  display,
+}: DocumentCanvasProps) {
+  const layout = getLayout(project.pt, document.columns)
   const linesPerPage = document.linesPerPage()
 
   // memoised so the pages' rows stay the same while the pages in view change
@@ -98,45 +160,6 @@ export const Document = () => {
       },
     )
   }, [pageWidth, contentHeight, startLeft, startRight, startTop, startAlign])
-
-  useEffect(() => {
-    if (
-      karaokeStoreActive &&
-      (karaokeProjectId !== project.id || !karaokeAvailable)
-    ) {
-      useKaraokeStore.getState().exit()
-    }
-  }, [karaokeStoreActive, karaokeProjectId, project.id, karaokeAvailable])
-
-  useEffect(() => {
-    if (!karaokeActive || !karaokeAutoFollow || !activeSegment) return
-    const gridPt = positionToGrid(layout, {
-      index: activeSegment.charStart,
-      virtual: 0,
-      affinity: 'downstream',
-    })
-    const pageIndex = Math.floor(gridPt.row / linesPerPage)
-    const lineInPage = gridPt.row % linesPerPage
-    const col = Math.min(gridPt.col, document.columns - 1)
-    const rect = charRect(document, lineInPage, col)
-    useCameraStore.getState().reveal(
-      {
-        x: rect.x * document.mmX,
-        y: pageTop(pageIndex, pageHeight) + rect.y * document.mmY,
-        width: rect.width * document.mmX,
-        height: rect.height * document.mmY,
-      },
-      140,
-    )
-  }, [
-    karaokeActive,
-    karaokeAutoFollow,
-    activeSegment,
-    layout,
-    linesPerPage,
-    pageHeight,
-    document,
-  ])
 
   // only the pages in view are rendered
   const [first, last] = useCameraStore(
@@ -190,8 +213,6 @@ export const Document = () => {
                 layout={layout}
                 analysis={analysis}
                 display={display}
-                activeSegment={activeSegment}
-                karaokeActive={karaokeActive}
               />
             </div>
           ))}
@@ -204,12 +225,6 @@ export const Document = () => {
       />
       <DictionaryCard document={document} layout={layout} analysis={analysis} />
       <ReadingPicker document={document} layout={layout} analysis={analysis} />
-      {karaokeActive && (
-        <KaraokePlayer
-          project={project}
-          activeSegmentIndex={activeSegmentIndex}
-        />
-      )}
       <ZoomControls />
     </div>
   )

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
-import { canUseKaraoke } from '../karaoke'
+import { persist } from 'zustand/middleware'
+import { canUseKaraoke, clampKaraokeZoom, stepKaraokeZoom } from '../karaoke'
 import type { KaraokePlaybackRate } from '../karaoke'
 import { useProjectsStore } from './projects-store'
 
@@ -18,6 +19,7 @@ interface KaraokeState {
   loopSegmentIndex: number | null
   autoFollow: boolean
   videoVisible: boolean
+  zoom: number
   seekRequest: KaraokeSeekRequest | null
   playToggleSeq: number
 
@@ -29,92 +31,135 @@ interface KaraokeState {
   ) => void
   setPlaybackRate: (rate: KaraokePlaybackRate) => void
   setLoopSegmentIndex: (index: number | null) => void
+  setAutoFollow: (enabled: boolean) => void
   toggleAutoFollow: () => void
   toggleVideoVisible: () => void
+  setZoom: (zoom: number) => void
+  zoomIn: () => void
+  zoomOut: () => void
+  resetZoom: () => void
   requestSeek: (ms: number) => void
   requestPlayToggle: () => void
 }
 
 const clampMs = (ms: number) => (Number.isFinite(ms) ? Math.max(0, ms) : 0)
 
-export const useKaraokeStore = create<KaraokeState>()((set, get) => ({
-  active: false,
-  projectId: null,
-  playing: false,
-  currentMs: 0,
-  durationMs: 0,
-  playbackRate: 1,
-  loopSegmentIndex: null,
-  autoFollow: true,
-  videoVisible: true,
-  seekRequest: null,
-  playToggleSeq: 0,
-
-  enter: (projectId) =>
-    set({
-      active: true,
-      projectId,
-      playing: false,
-      currentMs: 0,
-      durationMs: 0,
-      loopSegmentIndex: null,
-      seekRequest: null,
-    }),
-
-  exit: () =>
-    set({
+export const useKaraokeStore = create<KaraokeState>()(
+  persist(
+    (set, get) => ({
       active: false,
       projectId: null,
       playing: false,
       currentMs: 0,
       durationMs: 0,
+      playbackRate: 1,
       loopSegmentIndex: null,
+      autoFollow: true,
+      videoVisible: true,
+      zoom: 1,
       seekRequest: null,
+      playToggleSeq: 0,
+
+      enter: (projectId) =>
+        set({
+          active: true,
+          projectId,
+          playing: false,
+          currentMs: 0,
+          durationMs: 0,
+          loopSegmentIndex: null,
+          autoFollow: true,
+          seekRequest: null,
+        }),
+
+      exit: () =>
+        set({
+          active: false,
+          projectId: null,
+          playing: false,
+          currentMs: 0,
+          durationMs: 0,
+          loopSegmentIndex: null,
+          seekRequest: null,
+        }),
+
+      toggle: (projectId) => {
+        const state = get()
+        if (state.active && state.projectId === projectId) {
+          state.exit()
+        } else {
+          state.enter(projectId)
+        }
+      },
+
+      setPlaybackState: (patch) =>
+        set((state) => ({
+          playing: patch.playing ?? state.playing,
+          currentMs:
+            patch.currentMs !== undefined
+              ? clampMs(patch.currentMs)
+              : state.currentMs,
+          durationMs:
+            patch.durationMs !== undefined
+              ? clampMs(patch.durationMs)
+              : state.durationMs,
+        })),
+
+      setPlaybackRate: (playbackRate) => set({ playbackRate }),
+
+      setLoopSegmentIndex: (loopSegmentIndex) => set({ loopSegmentIndex }),
+
+      setAutoFollow: (autoFollow) => set({ autoFollow }),
+
+      toggleAutoFollow: () =>
+        set((state) => ({ autoFollow: !state.autoFollow })),
+
+      toggleVideoVisible: () =>
+        set((state) => ({ videoVisible: !state.videoVisible })),
+
+      setZoom: (zoom) => {
+        const next = clampKaraokeZoom(zoom)
+        if (get().zoom !== next) set({ zoom: next })
+      },
+
+      zoomIn: () => set((state) => ({ zoom: stepKaraokeZoom(state.zoom, 1) })),
+
+      zoomOut: () =>
+        set((state) => ({ zoom: stepKaraokeZoom(state.zoom, -1) })),
+
+      resetZoom: () => {
+        if (get().zoom !== 1) set({ zoom: 1 })
+      },
+
+      requestSeek: (ms) => {
+        const clamped = clampMs(ms)
+        const nextSeq = (get().seekRequest?.seq ?? 0) + 1
+        set({
+          currentMs: clamped,
+          seekRequest: { ms: clamped, seq: nextSeq },
+        })
+      },
+
+      requestPlayToggle: () =>
+        set((state) => ({ playToggleSeq: state.playToggleSeq + 1 })),
     }),
-
-  toggle: (projectId) => {
-    const state = get()
-    if (state.active && state.projectId === projectId) {
-      state.exit()
-    } else {
-      state.enter(projectId)
-    }
-  },
-
-  setPlaybackState: (patch) =>
-    set((state) => ({
-      playing: patch.playing ?? state.playing,
-      currentMs:
-        patch.currentMs !== undefined
-          ? clampMs(patch.currentMs)
-          : state.currentMs,
-      durationMs:
-        patch.durationMs !== undefined
-          ? clampMs(patch.durationMs)
-          : state.durationMs,
-    })),
-
-  setPlaybackRate: (playbackRate) => set({ playbackRate }),
-
-  setLoopSegmentIndex: (loopSegmentIndex) => set({ loopSegmentIndex }),
-
-  toggleAutoFollow: () => set((state) => ({ autoFollow: !state.autoFollow })),
-
-  toggleVideoVisible: () =>
-    set((state) => ({ videoVisible: !state.videoVisible })),
-
-  requestSeek: (ms) => {
-    const clamped = clampMs(ms)
-    const nextSeq = (get().seekRequest?.seq ?? 0) + 1
-    set({
-      currentMs: clamped,
-      seekRequest: { ms: clamped, seq: nextSeq },
-    })
-  },
-
-  requestPlayToggle: () =>
-    set((state) => ({ playToggleSeq: state.playToggleSeq + 1 })),
-}))
+    {
+      name: 'karaoke-view',
+      partialize: (state) => ({ zoom: state.zoom }),
+      merge: (persisted, current) => {
+        const stored = persisted as Partial<KaraokeState> | undefined
+        return {
+          ...current,
+          ...stored,
+          zoom:
+            typeof stored?.zoom === 'number'
+              ? clampKaraokeZoom(stored.zoom)
+              : current.zoom,
+        }
+      },
+    },
+  ),
+)
 
 // Exit Karaoke mode if the active project changes, starts importing, or loses
 // its YouTube source.

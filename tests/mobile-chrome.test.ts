@@ -1,12 +1,21 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from 'vitest'
+import { act, createElement, createRef } from 'react'
+import { createRoot } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Editor } from '@/components/editor'
+import { HiddenInput } from '@/components/hidden-input'
+import { MOBILE_BREAKPOINT, shouldAutoFocusEditor } from '@/hooks/use-mobile'
 import {
   HIDE_THRESHOLD,
   INITIAL_CHROME_STATE,
+  INITIAL_WINDOW_SCROLL_STATE,
   SHOW_THRESHOLD,
   TOP_REVEAL_Y,
   stepMobileChrome,
+  stepWindowScrollChrome,
 } from '@/lib/mobile-chrome'
+import { useCursorStore } from '@/lib/stores/cursor-store'
+import { useKaraokeStore } from '@/lib/stores/karaoke-store'
 import { useUiStore } from '@/lib/stores/ui-store'
 
 describe('stepMobileChrome', () => {
@@ -94,6 +103,115 @@ describe('stepMobileChrome', () => {
   })
 })
 
+describe('stepWindowScrollChrome', () => {
+  it('hides after scrolling down past HIDE_THRESHOLD and reveals after scrolling up past SHOW_THRESHOLD', () => {
+    let state = INITIAL_WINDOW_SCROLL_STATE
+    const maxScrollY = 800
+
+    state = stepWindowScrollChrome(state, HIDE_THRESHOLD - 1, maxScrollY, false)
+    expect(state.chrome.hidden).toBe(false)
+    expect(state.lastScrollY).toBe(HIDE_THRESHOLD - 1)
+
+    state = stepWindowScrollChrome(state, HIDE_THRESHOLD, maxScrollY, false)
+    expect(state).toEqual({
+      chrome: { hidden: true, accumulatedY: 0 },
+      lastScrollY: HIDE_THRESHOLD,
+    })
+
+    state = stepWindowScrollChrome(state, 200, maxScrollY, false)
+    expect(state.chrome.hidden).toBe(true)
+
+    state = stepWindowScrollChrome(
+      state,
+      200 - (SHOW_THRESHOLD - 1),
+      maxScrollY,
+      false,
+    )
+    expect(state.chrome.hidden).toBe(true)
+
+    state = stepWindowScrollChrome(
+      state,
+      200 - SHOW_THRESHOLD,
+      maxScrollY,
+      false,
+    )
+    expect(state).toEqual({
+      chrome: { hidden: false, accumulatedY: 0 },
+      lastScrollY: 200 - SHOW_THRESHOLD,
+    })
+  })
+
+  it('reveals at top when scrollY reaches 0 or negative iOS top bounce', () => {
+    const hiddenNearTop = {
+      chrome: { hidden: true, accumulatedY: 0 },
+      lastScrollY: 12,
+    }
+
+    expect(stepWindowScrollChrome(hiddenNearTop, 0, 800, false)).toEqual(
+      INITIAL_WINDOW_SCROLL_STATE,
+    )
+    expect(stepWindowScrollChrome(hiddenNearTop, -32, 800, false)).toEqual(
+      INITIAL_WINDOW_SCROLL_STATE,
+    )
+  })
+
+  it('ignores iOS bottom overscroll bounce-back without falsely revealing chrome', () => {
+    const maxScrollY = 500
+    let state = stepWindowScrollChrome(
+      INITIAL_WINDOW_SCROLL_STATE,
+      maxScrollY,
+      maxScrollY,
+      false,
+    )
+    expect(state.chrome.hidden).toBe(true)
+    expect(state.lastScrollY).toBe(maxScrollY)
+
+    const overscrolled = stepWindowScrollChrome(
+      state,
+      maxScrollY + 75,
+      maxScrollY,
+      false,
+    )
+    expect(overscrolled).toBe(state)
+
+    const bouncedBack = stepWindowScrollChrome(
+      overscrolled,
+      maxScrollY,
+      maxScrollY,
+      false,
+    )
+    expect(bouncedBack).toBe(state)
+    expect(bouncedBack.chrome.hidden).toBe(true)
+  })
+
+  it('stays visible on short non-scrolling pages where maxScrollY is 0', () => {
+    const next = stepWindowScrollChrome(
+      INITIAL_WINDOW_SCROLL_STATE,
+      60,
+      0,
+      false,
+    )
+    expect(next).toBe(INITIAL_WINDOW_SCROLL_STATE)
+    expect(next.chrome.hidden).toBe(false)
+  })
+
+  it('stays visible when lockedVisible is true', () => {
+    const hiddenState = {
+      chrome: { hidden: true, accumulatedY: 0 },
+      lastScrollY: 160,
+    }
+
+    const unlocked = stepWindowScrollChrome(hiddenState, 240, 800, true)
+    expect(unlocked).toEqual({
+      chrome: INITIAL_CHROME_STATE,
+      lastScrollY: 240,
+    })
+
+    const unchanged = stepWindowScrollChrome(unlocked, 240, 800, true)
+    expect(unchanged).toBe(unlocked)
+  })
+})
+
 describe('ui-store mobileChromeHidden', () => {
   it('defaults to false, skips redundant updates, and is not persisted', () => {
     localStorage.clear()
@@ -162,5 +280,195 @@ describe('ui-store theme', () => {
     } finally {
       useUiStore.getState().setTheme('jade')
     }
+  })
+})
+
+function setViewport({ width, coarse }: { width: number; coarse: boolean }) {
+  Object.defineProperty(window, 'innerWidth', {
+    configurable: true,
+    writable: true,
+    value: width,
+  })
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: vi.fn((query: string) => ({
+      matches:
+        query === '(pointer: coarse)'
+          ? coarse
+          : query === `(max-width: ${MOBILE_BREAKPOINT - 1}px)`
+            ? width < MOBILE_BREAKPOINT
+            : false,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  })
+}
+
+describe('editor auto-focus on mobile and touch viewports', () => {
+  const originalInnerWidth = Object.getOwnPropertyDescriptor(
+    window,
+    'innerWidth',
+  )
+  const originalMatchMedia = Object.getOwnPropertyDescriptor(
+    window,
+    'matchMedia',
+  )
+  let container: HTMLDivElement
+  let root: ReturnType<typeof createRoot>
+  let scrollToSpy: ReturnType<typeof vi.spyOn>
+
+  beforeEach(() => {
+    ;(
+      globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+    ).IS_REACT_ACT_ENVIRONMENT = true
+    scrollToSpy = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    useKaraokeStore.getState().exit()
+    useCursorStore.getState().setFocused(false)
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+  })
+
+  afterEach(() => {
+    act(() => {
+      root.unmount()
+    })
+    container.remove()
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur()
+    }
+    useCursorStore.getState().setFocused(false)
+    scrollToSpy.mockRestore()
+    if (originalInnerWidth) {
+      Object.defineProperty(window, 'innerWidth', originalInnerWidth)
+    }
+    if (originalMatchMedia) {
+      Object.defineProperty(window, 'matchMedia', originalMatchMedia)
+    } else {
+      Reflect.deleteProperty(window, 'matchMedia')
+    }
+  })
+
+  it('shouldAutoFocusEditor disables autofocus on narrow or coarse-pointer viewports and enables it on desktop', () => {
+    setViewport({ width: MOBILE_BREAKPOINT - 1, coarse: false })
+    expect(shouldAutoFocusEditor()).toBe(false)
+
+    setViewport({ width: 1024, coarse: true })
+    expect(shouldAutoFocusEditor()).toBe(false)
+
+    setViewport({ width: MOBILE_BREAKPOINT, coarse: false })
+    expect(shouldAutoFocusEditor()).toBe(true)
+
+    setViewport({ width: 1280, coarse: false })
+    expect(shouldAutoFocusEditor()).toBe(true)
+  })
+
+  it('does not auto-focus HiddenInput on narrow or coarse-pointer viewports', () => {
+    setViewport({ width: 390, coarse: false })
+    const inputRef = createRef<HTMLTextAreaElement>()
+    act(() => {
+      root.render(createElement(HiddenInput, { ref: inputRef }))
+    })
+    expect(inputRef.current).not.toBeNull()
+    expect(document.activeElement).not.toBe(inputRef.current)
+    expect(useCursorStore.getState().focused).toBe(false)
+
+    act(() => {
+      root.unmount()
+    })
+
+    setViewport({ width: 1024, coarse: true })
+    root = createRoot(container)
+    const tabletInputRef = createRef<HTMLTextAreaElement>()
+    act(() => {
+      root.render(createElement(HiddenInput, { ref: tabletInputRef }))
+    })
+    expect(tabletInputRef.current).not.toBeNull()
+    expect(document.activeElement).not.toBe(tabletInputRef.current)
+    expect(useCursorStore.getState().focused).toBe(false)
+  })
+
+  it('auto-focuses HiddenInput on desktop viewports and resets focused on unmount', () => {
+    setViewport({ width: 1280, coarse: false })
+    const inputRef = createRef<HTMLTextAreaElement>()
+    act(() => {
+      root.render(createElement(HiddenInput, { ref: inputRef }))
+    })
+    expect(document.activeElement).toBe(inputRef.current)
+    expect(useCursorStore.getState().focused).toBe(true)
+
+    act(() => {
+      root.unmount()
+    })
+    expect(useCursorStore.getState().focused).toBe(false)
+  })
+
+  it('does not focus the editor textarea on window focus for mobile/coarse viewports', () => {
+    for (const viewport of [
+      { width: 390, coarse: false },
+      { width: 1024, coarse: true },
+    ]) {
+      setViewport(viewport)
+      const viewportRef = createRef<HTMLDivElement>()
+      act(() => {
+        root.render(
+          createElement(Editor, {
+            viewportRef,
+            children: createElement('div', { 'data-testid': 'doc-child' }),
+          }),
+        )
+      })
+
+      const textarea = container.querySelector('textarea')
+      expect(textarea).not.toBeNull()
+      expect(document.activeElement).toBe(document.body)
+      expect(useCursorStore.getState().focused).toBe(false)
+
+      act(() => {
+        window.dispatchEvent(new Event('focus'))
+      })
+      expect(document.activeElement).toBe(document.body)
+      expect(useCursorStore.getState().focused).toBe(false)
+
+      act(() => {
+        root.unmount()
+      })
+      root = createRoot(container)
+    }
+  })
+
+  it('re-focuses the editor textarea on window focus for desktop viewports', () => {
+    setViewport({ width: 1280, coarse: false })
+    const viewportRef = createRef<HTMLDivElement>()
+    act(() => {
+      root.render(
+        createElement(Editor, {
+          viewportRef,
+          children: createElement('div', { 'data-testid': 'doc-child' }),
+        }),
+      )
+    })
+
+    const textarea = container.querySelector('textarea')
+    expect(textarea).not.toBeNull()
+    expect(document.activeElement).toBe(textarea)
+
+    act(() => {
+      textarea?.blur()
+    })
+    expect(document.activeElement).toBe(document.body)
+    expect(useCursorStore.getState().focused).toBe(false)
+
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    expect(document.activeElement).toBe(textarea)
+    expect(useCursorStore.getState().focused).toBe(true)
   })
 })

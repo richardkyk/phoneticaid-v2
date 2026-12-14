@@ -34,6 +34,7 @@ export const IMPORT_JOB_STATUSES = [
 export type ImportJobStatus = (typeof IMPORT_JOB_STATUSES)[number]
 
 export const MAX_AUDIO_BYTES = 24 * 1024 * 1024
+export const MAX_SYNC_OFFSET_MS = 5000
 
 export interface LanguageTranscribeConfig {
   code: TranscribeLanguage
@@ -112,6 +113,7 @@ export interface ProjectSource {
   contentType?: TranscribeContentType
   provider?: string
   segments?: Array<TranscriptSegment>
+  syncOffsetMs?: number
 }
 
 export interface TranscriptResult {
@@ -174,6 +176,12 @@ export const projectSourceSchema = z.object({
   contentType: z.enum(TRANSCRIBE_CONTENT_TYPES).optional(),
   provider: z.string().max(100).optional(),
   segments: z.array(transcriptSegmentSchema).optional(),
+  syncOffsetMs: z
+    .number()
+    .int()
+    .min(-MAX_SYNC_OFFSET_MS)
+    .max(MAX_SYNC_OFFSET_MS)
+    .optional(),
 })
 
 export const projectImportJobSchema = z.object({

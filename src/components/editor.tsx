@@ -5,7 +5,7 @@ import { insertAtCursor } from '@/lib/stores/piece-table-store'
 import { useProjectsStore } from '@/lib/stores/projects-store'
 import { useTranslateStore } from '@/lib/stores/translate-store'
 import { hitTest } from '@/lib/geometry'
-import { findSegmentIndexAtChar } from '@/lib/karaoke'
+import { findSegmentIndexAtChar, segmentSeekMs } from '@/lib/karaoke'
 import { useCameraStore } from '@/lib/stores/camera-store'
 import { clamp, cn } from '@/lib/utils'
 import { gridToPosition } from '@/lib/layout'
@@ -26,6 +26,7 @@ import {
 } from './touch-gestures'
 import { useReadingsStore } from '@/lib/stores/readings-store'
 import { useUiStore } from '@/lib/stores/ui-store'
+import { shouldAutoFocusEditor } from '@/hooks/use-mobile'
 import React, { Fragment, useCallback, useEffect, useRef } from 'react'
 
 // Inner edge margin (px) that triggers auto-panning during touch drags.
@@ -144,8 +145,8 @@ export const Editor: React.FC<EditorProps> = (props) => {
 
   const seekAtPoint = useCallback(
     (target: EventTarget | null, clientX: number, clientY: number) => {
-      const segments = useProjectsStore.getState().getActiveProject()
-        .source?.segments
+      const source = useProjectsStore.getState().getActiveProject().source
+      const segments = source?.segments
       if (!segments?.length) return
       const indexedEl =
         target instanceof HTMLElement
@@ -163,7 +164,9 @@ export const Editor: React.FC<EditorProps> = (props) => {
       if (karaoke.loopSegmentIndex !== null) {
         karaoke.setLoopSegmentIndex(segIndex)
       }
-      karaoke.requestSeek(segments[segIndex].startMs)
+      karaoke.requestSeek(
+        segmentSeekMs(segments[segIndex].startMs, source?.syncOffsetMs),
+      )
     },
     [indexAtPoint],
   )
@@ -608,7 +611,7 @@ export const Editor: React.FC<EditorProps> = (props) => {
       insertAtCursor(e.clipboardData?.getData('text/plain') ?? '')
     }
     const handleWindowFocus = () => {
-      if (useKaraokeStore.getState().active) return
+      if (useKaraokeStore.getState().active || !shouldAutoFocusEditor()) return
       if (document.activeElement === document.body) focusInput()
     }
 
