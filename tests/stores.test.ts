@@ -490,6 +490,7 @@ describe('style duplication, persistence, and sync payloads', () => {
       cursor: 100,
       projects: [],
       settings: null,
+      conflicts: [],
     })
     useSyncStore.setState({ userId: 'u1', cursor: 0, pushed: {} })
     await useSyncStore.getState().syncNow()
@@ -512,6 +513,7 @@ describe('style duplication, persistence, and sync payloads', () => {
       cursor: 8500,
       projects: [],
       settings: null,
+      conflicts: [],
     })
     await useSyncStore.getState().syncNow(true)
     expect(vi.mocked(sync).mock.calls[0][0].data.since).toBe(0)
@@ -522,6 +524,7 @@ describe('style duplication, persistence, and sync payloads', () => {
       cursor: 9500,
       projects: [],
       settings: null,
+      conflicts: [],
     })
     await useSyncStore.getState().syncNow()
     expect(vi.mocked(sync).mock.calls[1][0].data.since).toBe(9000)
@@ -537,12 +540,14 @@ describe('style duplication, persistence, and sync payloads', () => {
       cursor: number
       projects: []
       settings: null
+      conflicts: []
     }) => void
     const firstPromise = new Promise<{
       ok: true
       cursor: number
       projects: []
       settings: null
+      conflicts: []
     }>((resolve) => {
       resolveFirst = resolve
     })
@@ -552,11 +557,18 @@ describe('style duplication, persistence, and sync payloads', () => {
       cursor: 4200,
       projects: [],
       settings: null,
+      conflicts: [],
     })
 
     const running = useSyncStore.getState().syncNow()
     const queuedFull = useSyncStore.getState().syncNow(true)
-    resolveFirst({ ok: true, cursor: 4100, projects: [], settings: null })
+    resolveFirst({
+      ok: true,
+      cursor: 4100,
+      projects: [],
+      settings: null,
+      conflicts: [],
+    })
     await Promise.all([running, queuedFull])
 
     expect(vi.mocked(sync)).toHaveBeenCalledTimes(2)

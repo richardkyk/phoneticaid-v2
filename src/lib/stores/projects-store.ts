@@ -14,7 +14,7 @@ import { getAnalysis } from '../words'
 import type { ChosenReadings } from '../words'
 import { useLexiconStore } from '../hsk'
 import { normalizeTags } from '../project-organization'
-import type { SyncedProject } from '../sync/functions'
+import type { ProjectData, SyncedProject } from '../sync/functions'
 import { cancelTranscriptionJob } from '../transcribe/client'
 import type { ProjectImportJob, ProjectSource } from '../transcribe/types'
 import { newId } from '../utils'
@@ -84,9 +84,15 @@ interface MultiProjectState {
   setProjectArchived: (id: string, archived: boolean) => void
   // copies a project's text and settings into a new project
   duplicateProject: (id: string) => Project | undefined
+  // creates a new project from a historical version snapshot
+  duplicateFromSnapshot: (title: string, data: ProjectData) => Project
   deleteProject: (id: string) => void
   // takes in projects changed on other devices, where they're newer
-  applySynced: (synced: Array<SyncedProject>) => void
+  // (or forced when resolving a sync conflict or restoring a version)
+  applySynced: (
+    synced: Array<SyncedProject>,
+    options?: { forceIds?: ReadonlySet<string> },
+  ) => void
   // gives a project a new id (projects were once numbered on each device, so
   // the same id could mean different projects on different devices)
   renameProject: (id: string, newId: string) => void
@@ -245,6 +251,41 @@ export const useProjectsStore = create<MultiProjectState>()(
         })
         return copy
       },
+      duplicateFromSnapshot: (title, data) => {
+        const nextProjectCount = get().projectCount + 1
+        const resolvedTitle =
+          title.trim() || data.title.trim() || `Untitled #${nextProjectCount}`
+        const normalizedTags = data.tags ? normalizeTags(data.tags) : []
+        const copy: Project = {
+          id: newId(),
+          title: resolvedTitle,
+          pt: createPieceTable(data.text, data.styles),
+          doc: {
+            ...defaultDocumentState(),
+            ...(structuredClone(data.doc) as Partial<DocumentState>),
+          },
+          ...(data.readings
+            ? {
+                readings: structuredClone(data.readings) as ChosenReadings,
+              }
+            : {}),
+          ...(data.pickedReadings
+            ? {
+                pickedReadings: structuredClone(
+                  data.pickedReadings,
+                ) as ChosenReadings,
+              }
+            : {}),
+          ...(data.source ? { source: structuredClone(data.source) } : {}),
+          ...(normalizedTags.length > 0 ? { tags: normalizedTags } : {}),
+          lastUpdated: Date.now(),
+        }
+        set({
+          projects: [...get().projects, copy],
+          projectCount: nextProjectCount,
+        })
+        return copy
+      },
       deleteProject: (id) => {
         const target = get().projects.find((p) => p.id === id)
         if (
@@ -267,21 +308,25 @@ export const useProjectsStore = create<MultiProjectState>()(
         set({ activeId: '' })
         if (next) get().setActiveProject(next.id)
       },
-      applySynced: (synced) => {
+      applySynced: (synced, options) => {
         let projects = get().projects
         const deleted = { ...get().deleted }
         let activeChanged = false
         let activeDeleted = false
         let changed = false
+        const forceIds = options?.forceIds
         // projects whose parked undo history was for the text replaced
         const replaced: string[] = []
         const removed: string[] = []
 
         for (const remote of synced) {
+          const forced = Boolean(forceIds?.has(remote.id))
           const local = projects.find((p) => p.id === remote.id)
           if (remote.deleted) {
-            // edited here after it was deleted elsewhere, so it's kept
-            if (!local || local.lastUpdated > remote.updatedAt) continue
+            // edited here after it was deleted elsewhere, so it's kept unless forced
+            if (!local || (!forced && local.lastUpdated > remote.updatedAt)) {
+              continue
+            }
             projects = projects.filter((p) => p.id !== remote.id)
             deleted[remote.id] = remote.updatedAt
             removed.push(remote.id)
@@ -290,12 +335,37 @@ export const useProjectsStore = create<MultiProjectState>()(
             continue
           }
           if (!remote.data) continue
-          if ((deleted[remote.id] ?? -Infinity) >= remote.updatedAt) continue
-          if (local && local.lastUpdated > remote.updatedAt) continue
+          if (
+            !forced &&
+            (deleted[remote.id] ?? -Infinity) >= remote.updatedAt
+          ) {
+            continue
+          }
+          if (!forced && local && local.lastUpdated > remote.updatedAt) continue
 
+          const syncedTags = remote.data.tags
+            ? normalizeTags(remote.data.tags)
+            : []
+          const nextDoc: DocumentState = {
+            ...defaultDocumentState(),
+            ...(remote.data.doc as Partial<DocumentState>),
+          }
           let nextPt: PieceTable | undefined
-          if (local && local.lastUpdated === remote.updatedAt) {
-            if (getText(local.pt) === remote.data.text) {
+          if (!forced && local && local.lastUpdated === remote.updatedAt) {
+            const sameMetadata =
+              local.title === remote.data.title &&
+              Boolean(local.archived) === (remote.data.archived === true) &&
+              JSON.stringify(local.tags ?? []) === JSON.stringify(syncedTags) &&
+              JSON.stringify(local.source ?? null) ===
+                JSON.stringify(remote.data.source ?? null) &&
+              JSON.stringify(local.importJob ?? null) ===
+                JSON.stringify(remote.data.importJob ?? null) &&
+              JSON.stringify(local.readings ?? null) ===
+                JSON.stringify(remote.data.readings ?? null) &&
+              JSON.stringify(local.pickedReadings ?? null) ===
+                JSON.stringify(remote.data.pickedReadings ?? null) &&
+              JSON.stringify(local.doc) === JSON.stringify(nextDoc)
+            if (sameMetadata && getText(local.pt) === remote.data.text) {
               const localRuns = extractStyleRuns(local.pt)
               if (sameStyleRuns(localRuns, remote.data.styles)) continue
               nextPt = createPieceTable(remote.data.text, remote.data.styles)
@@ -303,18 +373,12 @@ export const useProjectsStore = create<MultiProjectState>()(
             }
           }
 
-          const syncedTags = remote.data.tags
-            ? normalizeTags(remote.data.tags)
-            : []
           const project: Project = {
             id: remote.id,
             title: remote.data.title,
             pt:
               nextPt ?? createPieceTable(remote.data.text, remote.data.styles),
-            doc: {
-              ...defaultDocumentState(),
-              ...(remote.data.doc as Partial<DocumentState>),
-            },
+            doc: nextDoc,
             readings: remote.data.readings as ChosenReadings | undefined,
             pickedReadings: remote.data.pickedReadings as
               ChosenReadings | undefined,

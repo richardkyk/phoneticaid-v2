@@ -29,12 +29,15 @@ interface UiState {
   dictionary: boolean
   // mobile top header & bottom zoom controls auto-hide on downward touch pan
   mobileChromeHidden: boolean
+  // cloud version history dialog (ephemeral, not persisted)
+  versionHistoryOpen: boolean
   toggleSettings: () => void
   setSettingsDrawerOpen: (open: boolean) => void
   setPanelTab: (tab: PanelTab) => void
   setTheme: (theme: ReadingTheme) => void
   toggleDictionary: () => void
   setMobileChromeHidden: (hidden: boolean) => void
+  setVersionHistoryOpen: (open: boolean) => void
 }
 
 export const useUiStore = create<UiState>()(
@@ -46,6 +49,7 @@ export const useUiStore = create<UiState>()(
       theme: 'jade',
       dictionary: true,
       mobileChromeHidden: false,
+      versionHistoryOpen: false,
       toggleSettings: () => set({ settingsOpen: !get().settingsOpen }),
       setSettingsDrawerOpen: (settingsDrawerOpen) =>
         set({ settingsDrawerOpen }),
@@ -57,6 +61,8 @@ export const useUiStore = create<UiState>()(
           set({ mobileChromeHidden })
         }
       },
+      setVersionHistoryOpen: (versionHistoryOpen) =>
+        set({ versionHistoryOpen }),
     }),
     {
       name: 'ui-settings',

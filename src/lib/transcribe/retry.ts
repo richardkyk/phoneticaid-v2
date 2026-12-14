@@ -1,6 +1,7 @@
-import { createPieceTable } from '@/lib/piece-table'
+import { createPieceTable, getText } from '@/lib/piece-table'
 import { useProjectsStore } from '@/lib/stores/projects-store'
 import type { Project } from '@/lib/stores/projects-store'
+import { useSyncStore } from '@/lib/stores/sync-store'
 import { retryTranscriptionJob, startTranscriptionJob } from './client'
 import { UserFacingTranscribeError } from './errors'
 import type { EnabledTranscribeLanguage, TranscribeMode } from './types'
@@ -38,6 +39,15 @@ export async function retryProjectImport(project: Project): Promise<void> {
   }
 
   if (snapshot.status === 'done' && snapshot.result) {
+    const latest =
+      useProjectsStore.getState().projects.find((p) => p.id === project.id) ??
+      project
+    const isReimport = Boolean(
+      latest.source || getText(latest.pt).trim().length > 0,
+    )
+    useSyncStore
+      .getState()
+      .markVersionEvent(project.id, isReimport ? 'reimport' : 'import')
     useProjectsStore.getState().updateProject(project.id, {
       title: snapshot.result.title,
       pt: createPieceTable(snapshot.result.text),
@@ -81,6 +91,15 @@ export async function reimportProject(
   })
 
   if (snapshot.status === 'done' && snapshot.result) {
+    const latest =
+      useProjectsStore.getState().projects.find((p) => p.id === project.id) ??
+      project
+    const isReimport = Boolean(
+      latest.source || getText(latest.pt).trim().length > 0,
+    )
+    useSyncStore
+      .getState()
+      .markVersionEvent(project.id, isReimport ? 'reimport' : 'import')
     useProjectsStore.getState().updateProject(project.id, {
       title: snapshot.result.title,
       pt: createPieceTable(snapshot.result.text),

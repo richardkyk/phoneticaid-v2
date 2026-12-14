@@ -1,7 +1,8 @@
 import { useEffect } from 'react'
 import { toast } from 'sonner'
-import { createPieceTable } from '@/lib/piece-table'
+import { createPieceTable, getText } from '@/lib/piece-table'
 import { useProjectsStore } from '@/lib/stores/projects-store'
+import { useSyncStore } from '@/lib/stores/sync-store'
 import { getTranscriptionJob } from '@/lib/transcribe/client'
 import { formatDisplayImportError } from '@/lib/transcribe/errors'
 
@@ -74,6 +75,15 @@ export function ImportJobPoller() {
             }
 
             if (snapshot.status === 'done' && snapshot.result) {
+              const isReimport = Boolean(
+                latest.source || getText(latest.pt).trim().length > 0,
+              )
+              useSyncStore
+                .getState()
+                .markVersionEvent(
+                  project.id,
+                  isReimport ? 'reimport' : 'import',
+                )
               useProjectsStore.getState().updateProject(project.id, {
                 title: snapshot.result.title,
                 pt: createPieceTable(snapshot.result.text),

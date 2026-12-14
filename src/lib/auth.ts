@@ -37,11 +37,26 @@ const createAuth = async () => {
 let auth: ReturnType<typeof createAuth> | undefined
 export const getAuth = () => (auth ??= createAuth())
 
+export interface AuthenticatedUser {
+  id: string
+  name: string
+  image: string | null
+}
+
 // The signed in user of the current request, if any
-export async function currentUserId() {
+export async function currentUser(): Promise<AuthenticatedUser | undefined> {
   const { getRequestHeaders } = await import('@tanstack/react-start/server')
   const session = await (
     await getAuth()
   ).api.getSession({ headers: getRequestHeaders() })
-  return session?.user.id
+  if (!session?.user) return undefined
+  return {
+    id: session.user.id,
+    name: session.user.name || '',
+    image: session.user.image ?? null,
+  }
+}
+
+export async function currentUserId() {
+  return (await currentUser())?.id
 }
