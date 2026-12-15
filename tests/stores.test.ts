@@ -670,3 +670,70 @@ describe('camera initial placement', () => {
     expect(useCameraStore.getState().x).toBe(200)
   })
 })
+
+describe('editing a timed transcript', () => {
+  const lines = ['我從海上', '借鹿耳門', '熱蘭遮城']
+  const content = lines.join('\n')
+  const timed = (): Project => {
+    let at = 0
+    const segments = lines.map((line, i) => {
+      const seg = {
+        startMs: i * 3000,
+        endMs: i * 3000 + 2900,
+        charStart: at,
+        charEnd: at + line.length,
+      }
+      at += line.length + 1
+      return seg
+    })
+    return {
+      ...project('song', content),
+      source: {
+        kind: 'youtube',
+        videoId: 'v',
+        language: 'zh',
+        method: 'gemini',
+        segments,
+      },
+    }
+  }
+  const segmentTexts = () => {
+    const active = projects().getActiveProject()
+    const full = getText(active.pt)
+    return (active.source?.segments ?? []).map((s) =>
+      full.slice(s.charStart, s.charEnd),
+    )
+  }
+  const cursorAt = (index: number) =>
+    useCursorStore
+      .getState()
+      .setCursor({ index, virtual: 0, affinity: 'downstream' })
+
+  it('keeps every line on its timing after typing and deleting', () => {
+    reset(timed())
+    cursorAt(2)
+    type(' ')
+    expect(segmentTexts()).toEqual(['我從 海上', '借鹿耳門', '熱蘭遮城'])
+
+    cursorAt(9)
+    deleteAtCursor(1)
+    expect(segmentTexts()).toEqual(['我從 海上', '借鹿門', '熱蘭遮城'])
+  })
+
+  it('adds text typed at the end of a line to that line', () => {
+    reset(timed())
+    cursorAt(4)
+    type('！')
+    expect(segmentTexts()).toEqual(['我從海上！', '借鹿耳門', '熱蘭遮城'])
+  })
+
+  it('restores the segments on undo', () => {
+    reset(timed())
+    cursorAt(2)
+    type(' ')
+    history().undo()
+    expect(segmentTexts()).toEqual(lines)
+    history().redo()
+    expect(segmentTexts()).toEqual(['我從 海上', '借鹿耳門', '熱蘭遮城'])
+  })
+})

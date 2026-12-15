@@ -40,6 +40,7 @@ import {
   segmentSeekMs,
   stepKaraokeZoom,
   stepPlaybackClock,
+  shiftSegmentsForEdit,
 } from '@/lib/karaoke'
 import { buildLayout } from '@/lib/layout'
 import { createPieceTable, getText } from '@/lib/piece-table'
@@ -2235,5 +2236,34 @@ describe('KaraokePlayer and Document sync integration', () => {
       act(() => root.unmount())
       host.remove()
     }
+  })
+})
+
+describe('shiftSegmentsForEdit', () => {
+  const seg = (charStart: number, charEnd: number) => ({
+    startMs: 0,
+    endMs: 0,
+    charStart,
+    charEnd,
+  })
+
+  it('gives text typed between touching segments to the earlier one', () => {
+    expect(shiftSegmentsForEdit([seg(0, 3), seg(3, 6)], 3, 0, 1)).toEqual([
+      seg(0, 4),
+      seg(4, 7),
+    ])
+  })
+
+  it('collapses a segment whose text is deleted without moving its neighbours out of order', () => {
+    expect(
+      shiftSegmentsForEdit([seg(0, 3), seg(4, 7), seg(8, 10)], 3, 5, 0),
+    ).toEqual([seg(0, 3), seg(3, 3), seg(3, 5)])
+  })
+
+  it('moves later segments when a selection is replaced', () => {
+    expect(shiftSegmentsForEdit([seg(0, 4), seg(5, 9)], 1, 2, 5)).toEqual([
+      seg(0, 7),
+      seg(8, 12),
+    ])
   })
 })

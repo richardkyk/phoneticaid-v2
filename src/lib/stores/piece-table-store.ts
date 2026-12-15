@@ -7,6 +7,7 @@ import {
   PieceTable,
   styleAt,
 } from '../piece-table'
+import { shiftSegmentsForEdit } from '../karaoke'
 import { normalisePosition, Position } from '../layout'
 import { toDisplayScript } from '../script'
 import { mergeStyle, normalizeStyle } from '../text-style'
@@ -28,28 +29,53 @@ const copy = (pt: PieceTable): PieceTable => ({
   pieces: pt.pieces.slice(),
 })
 
-// Commits the new piece table and cursor, recording the change in the history
+interface TextEdit {
+  at: number
+  deleted: number
+  inserted: number
+}
+
+// Commits the new piece table and cursor, recording the change in the history.
+// Transcript segments point into the text by character offset, so they move
+// with the edit to keep karaoke timing on the right lines.
 function commit(
   originalPt: PieceTable,
   before: Position,
   pt: PieceTable,
   after: Position,
+  edit: TextEdit,
 ) {
   const setActiveProjectAttribute =
     useProjectsStore.getState().setActiveProjectAttribute
+  const originalSource = useProjectsStore.getState().getActiveProject().source
+  const source = originalSource?.segments
+    ? {
+        ...originalSource,
+        segments: shiftSegmentsForEdit(
+          originalSource.segments,
+          edit.at,
+          edit.deleted,
+          edit.inserted,
+        ),
+      }
+    : originalSource
+  const apply = (next: PieceTable, nextSource: typeof source) =>
+    setActiveProjectAttribute(
+      nextSource ? { pt: next, source: nextSource } : { pt: next },
+    )
 
   useHistoryStore.getState().push({
     undo: () => {
-      setActiveProjectAttribute({ pt: originalPt })
+      apply(originalPt, originalSource)
       useCursorStore.getState().setCursor(before)
     },
     redo: () => {
-      setActiveProjectAttribute({ pt })
+      apply(pt, source)
       useCursorStore.getState().setCursor(after)
     },
   })
 
-  setActiveProjectAttribute({ pt })
+  apply(pt, source)
   useCursorStore.getState().resetSelection()
   useCursorStore.getState().setCursor(after)
 }
@@ -143,11 +169,21 @@ export function insertAtCursor(text: string) {
   }
   insertText(pt, at.index + padding.length, text, effectiveStyle)
 
-  commit(originalPt, before, pt, {
-    index: at.index + padding.length + text.length,
-    virtual: 0,
-    affinity: 'upstream',
-  })
+  commit(
+    originalPt,
+    before,
+    pt,
+    {
+      index: at.index + padding.length + text.length,
+      virtual: 0,
+      affinity: 'upstream',
+    },
+    {
+      at: at.index,
+      deleted: selection ? selection.end.index - selection.start.index : 0,
+      inserted: padding.length + text.length,
+    },
+  )
 }
 
 export function formatSelection(patch: TextStylePatch) {
@@ -242,7 +278,13 @@ export function deleteAtCursor(length: number) {
       return
     }
     deleteRange(pt, start.index, end.index)
-    commit(originalPt, before, pt, { ...start, virtual: 0 })
+    commit(
+      originalPt,
+      before,
+      pt,
+      { ...start, virtual: 0 },
+      { at: start.index, deleted: end.index - start.index, inserted: 0 },
+    )
     return
   }
 
@@ -258,9 +300,11 @@ export function deleteAtCursor(length: number) {
 
   const start = Math.max(0, pos.index - length)
   deleteRange(pt, start, pos.index)
-  commit(originalPt, before, pt, {
-    index: start,
-    virtual: 0,
-    affinity: 'downstream',
-  })
+  commit(
+    originalPt,
+    before,
+    pt,
+    { index: start, virtual: 0, affinity: 'downstream' },
+    { at: start, deleted: pos.index - start, inserted: 0 },
+  )
 }

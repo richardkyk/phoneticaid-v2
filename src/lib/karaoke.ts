@@ -156,6 +156,38 @@ export function findSegmentIndexAtChar(
   return -1
 }
 
+// Moves segment character ranges through one text edit: `deleted` characters
+// removed at `at`, then `inserted` characters added there. Text typed at a
+// line's edges joins that line, unless it sits between two touching segments,
+// where it joins the earlier one.
+export function shiftSegmentsForEdit(
+  segments: ReadonlyArray<TranscriptSegment>,
+  at: number,
+  deleted: number,
+  inserted: number,
+): Array<TranscriptSegment> {
+  const editEnd = at + deleted
+  const endsAt = new Set(segments.map((seg) => seg.charEnd))
+  const mapStart = (p: number) => {
+    if (p < at) return p
+    if (p > editEnd) return p - deleted + inserted
+    return endsAt.has(p) ? at + inserted : at
+  }
+  const mapEnd = (p: number) => {
+    if (p < at) return p
+    if (p >= editEnd) return p - deleted + inserted
+    return at
+  }
+  return segments.map((seg) => {
+    const charStart = mapStart(seg.charStart)
+    return {
+      ...seg,
+      charStart,
+      charEnd: Math.max(charStart, mapEnd(seg.charEnd)),
+    }
+  })
+}
+
 export function rowActiveSegmentRuns(
   row: ReadonlyArray<Cell>,
   columns: number,
