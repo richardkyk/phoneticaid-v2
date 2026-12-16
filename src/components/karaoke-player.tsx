@@ -532,6 +532,20 @@ export function KaraokePlayer({
         aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 bottom-full h-12 bg-gradient-to-t from-[var(--paper-bg)] via-[var(--paper-bg)]/80 to-transparent"
       />
+      {/* scrolling turns following off, which is easy to miss */}
+      {!autoFollow && activeSegmentIndex >= 0 && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          data-karaoke-back-to-line=""
+          className="absolute bottom-full left-1/2 mb-3 h-8 -translate-x-1/2 gap-1.5 rounded-full bg-background/95 px-3 text-xs font-medium shadow-md backdrop-blur-md"
+          onClick={() => useKaraokeStore.getState().setAutoFollow(true)}
+        >
+          <ScrollTextIcon className="size-3.5" />
+          Back to current line
+        </Button>
+      )}
       <div
         data-karaoke-video={videoVisible ? '' : undefined}
         className={cn(

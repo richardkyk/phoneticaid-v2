@@ -904,14 +904,15 @@ describe('buildKaraokeBlocks and KaraokeView', () => {
 
       scrollToSpy.mockClear()
       // Clicking block 1 (center 940) -> desiredScrollY = 100 + (940 - 348) = 692.
-      // It's below the screen, so it jumps rather than gliding.
+      // It's below the screen, so it jumps to half a screen above it
+      // (692 - 800 / 2) and glides down from there.
       act(() => {
         blocks[1].click()
       })
-      expect(scrollToSpy).toHaveBeenCalledWith({
-        top: 692,
-        behavior: 'auto',
-      })
+      expect(scrollToSpy.mock.calls).toEqual([
+        [{ top: 292, behavior: 'auto' }],
+        [{ top: 692, behavior: 'smooth' }],
+      ])
     } finally {
       act(() => root.unmount())
       host.remove()
@@ -1933,6 +1934,44 @@ describe('KaraokePlayer and Document sync integration', () => {
       expect(
         useProjectsStore.getState().getActiveProject().source?.syncOffsetMs,
       ).toBe(-100)
+    } finally {
+      act(() => root.unmount())
+      host.remove()
+    }
+  })
+
+  it('offers a way back to the playing line once following is off', async () => {
+    installMockYT(0, 60)
+    const project = makeProject(
+      'p-back',
+      youtubeSource([{ startMs: 1000, endMs: 0, charStart: 0, charEnd: 4 }]),
+    )
+    useProjectsStore.setState({ projects: [project], activeId: project.id })
+    useKaraokeStore.getState().enter(project.id)
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    const render = (activeSegmentIndex: number) =>
+      act(() => {
+        root.render(
+          createElement(KaraokePlayer, { project, activeSegmentIndex }),
+        )
+      })
+    const back = () =>
+      host.querySelector<HTMLButtonElement>('[data-karaoke-back-to-line]')
+    try {
+      render(0)
+      expect(back()).toBeNull()
+      act(() => useKaraokeStore.getState().setAutoFollow(false))
+      render(0)
+      expect(back()).not.toBeNull()
+      act(() => back()!.click())
+      expect(useKaraokeStore.getState().autoFollow).toBe(true)
+      expect(back()).toBeNull()
+      // nothing playing yet, so nowhere to go back to
+      act(() => useKaraokeStore.getState().setAutoFollow(false))
+      render(-1)
+      expect(back()).toBeNull()
     } finally {
       act(() => root.unmount())
       host.remove()
