@@ -5,6 +5,7 @@ import {
   clampSyncOffsetMs,
   findActiveMarker,
   findActiveSegmentIndex,
+  isPlaybackEnded,
   karaokeHighlightTimeMs,
   musicMarkers,
 } from '@/lib/karaoke'
@@ -44,8 +45,13 @@ export const Document = () => {
     karaokeStoreActive && karaokeProjectId === project.id && karaokeAvailable
   const segments = project.source?.segments
   const syncOffsetMs = clampSyncOffsetMs(project.source?.syncOffsetMs)
+  // nothing is lit once the song has finished
+  const lighting = (state: ReturnType<typeof useKaraokeStore.getState>) =>
+    karaokeActive &&
+    Boolean(segments?.length) &&
+    !isPlaybackEnded(state.currentMs, state.durationMs, state.playing)
   const activeSegmentIndex = useKaraokeStore((state) =>
-    karaokeActive && segments?.length
+    segments && lighting(state)
       ? findActiveSegmentIndex(
           segments,
           karaokeHighlightTimeMs(state.currentMs, syncOffsetMs),
@@ -54,7 +60,7 @@ export const Document = () => {
   )
   const markers = musicMarkers(project.source)
   const activeMarker = useKaraokeStore((state) =>
-    karaokeActive && segments?.length
+    segments && lighting(state)
       ? findActiveMarker(
           segments,
           markers,

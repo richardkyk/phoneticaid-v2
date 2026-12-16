@@ -3,6 +3,7 @@ import { persist } from 'zustand/middleware'
 import {
   canUseKaraoke,
   clampKaraokeZoom,
+  clampSyncOffsetMs,
   compareMarkers,
   defaultMarkerStartMs,
   musicMarkers,
@@ -30,6 +31,9 @@ interface KaraokeState {
   videoVisible: boolean
   zoom: number
   timingEdit: boolean
+  // the project left to edit its text, which reopens timing edit at the
+  // cursor's line when karaoke is entered again
+  resumeProjectId: string | null
   seekRequest: KaraokeSeekRequest | null
   playToggleSeq: number
 
@@ -67,20 +71,21 @@ export const useKaraokeStore = create<KaraokeState>()(
       videoVisible: true,
       zoom: 1,
       timingEdit: false,
+      resumeProjectId: null,
       seekRequest: null,
       playToggleSeq: 0,
 
       enter: (projectId) =>
-        set({
+        set((state) => ({
           active: true,
           projectId,
           playing: false,
           currentMs: 0,
           durationMs: 0,
           autoFollow: true,
-          timingEdit: false,
+          timingEdit: state.resumeProjectId === projectId,
           seekRequest: null,
-        }),
+        })),
 
       exit: () =>
         set({
@@ -173,7 +178,8 @@ export const useKaraokeStore = create<KaraokeState>()(
 )
 
 // Changes the active project's source as one undoable edit. Undo and redo
-// set only the changed fields, so later source changes survive them.
+// set only the changed fields, so later source changes survive them. A field
+// set to undefined is removed.
 function editSource(change: (source: ProjectSource) => Partial<ProjectSource>) {
   const source = useProjectsStore.getState().getActiveProject().source
   if (!source) return
@@ -184,8 +190,12 @@ function editSource(change: (source: ProjectSource) => Partial<ProjectSource>) {
   const apply = (patch: Partial<ProjectSource>) => {
     const state = useProjectsStore.getState()
     const current = state.getActiveProject().source
-    if (current)
-      state.setActiveProjectAttribute({ source: { ...current, ...patch } })
+    if (!current) return
+    const source: ProjectSource = { ...current, ...patch }
+    for (const key of Object.keys(patch) as Array<keyof ProjectSource>) {
+      if (source[key] === undefined) delete source[key]
+    }
+    state.setActiveProjectAttribute({ source })
   }
 
   useHistoryStore.getState().push({
@@ -193,6 +203,16 @@ function editSource(change: (source: ProjectSource) => Partial<ProjectSource>) {
     redo: () => apply(after),
   })
   apply(after)
+}
+
+// Shifts every line's timing at once, to ms or by a change to the current
+// shift
+export function setSyncOffset(ms: number | ((currentMs: number) => number)) {
+  editSource((source) => {
+    const current = clampSyncOffsetMs(source.syncOffsetMs)
+    const next = clampSyncOffsetMs(typeof ms === 'function' ? ms(current) : ms)
+    return { syncOffsetMs: next === 0 ? undefined : next }
+  })
 }
 
 // Sets when a karaoke line starts

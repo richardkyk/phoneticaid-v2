@@ -1,19 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ALargeSmallIcon,
-  LocateFixedIcon,
   PauseIcon,
   PencilLineIcon,
   PlayIcon,
-  TimerIcon,
+  ScrollTextIcon,
   VideoIcon,
   VideoOffIcon,
   XIcon,
 } from 'lucide-react'
 import {
   KARAOKE_SEEK_GUARD_TOLERANCE_MS,
-  KARAOKE_SYNC_OFFSET_LIMIT_MS,
-  KARAOKE_SYNC_OFFSET_STEP_MS,
   MAX_KARAOKE_ZOOM,
   MIN_KARAOKE_ZOOM,
   canUseKaraoke,
@@ -21,7 +18,6 @@ import {
   createPlaybackClock,
   createPlaybackClockForSeek,
   formatPlaybackTime,
-  formatSyncOffset,
   nextPlaybackRate,
   reanchorPlaybackClock,
   segmentSeekMs,
@@ -29,7 +25,6 @@ import {
 } from '@/lib/karaoke'
 import type { PlaybackClock } from '@/lib/karaoke'
 import { useKaraokeStore } from '@/lib/stores/karaoke-store'
-import { useProjectsStore } from '@/lib/stores/projects-store'
 import type { Project } from '@/lib/stores/projects-store'
 import { cn } from '@/lib/utils'
 import { Button } from './ui/button'
@@ -180,7 +175,6 @@ export function KaraokePlayer({
   const playerReadyRef = useRef(false)
   const [playerReady, setPlayerReady] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [syncOpen, setSyncOpen] = useState(false)
   const [zoomOpen, setZoomOpen] = useState(false)
 
   const segmentsRef = useRef(segments)
@@ -510,34 +504,6 @@ export function KaraokePlayer({
     return () => document.removeEventListener('keydown', handleKeyDown)
   }, [togglePlay, handleStepSegment])
 
-  const persistSyncOffset = useCallback(
-    (nextMs: number) => {
-      const currentSource =
-        useProjectsStore.getState().projects.find((p) => p.id === project.id)
-          ?.source ?? project.source
-      if (!currentSource) return
-      const clamped = clampSyncOffsetMs(nextMs)
-      const { syncOffsetMs: _prev, ...restSource } = currentSource
-      const nextSource =
-        clamped === 0 ? restSource : { ...restSource, syncOffsetMs: clamped }
-      useProjectsStore.getState().updateProject(project.id, {
-        source: nextSource,
-      })
-    },
-    [project.id, project.source],
-  )
-
-  const adjustSyncOffset = useCallback(
-    (deltaMs: number) => {
-      const latestSource =
-        useProjectsStore.getState().projects.find((p) => p.id === project.id)
-          ?.source ?? project.source
-      const current = clampSyncOffsetMs(latestSource?.syncOffsetMs)
-      persistSyncOffset(current + deltaMs)
-    },
-    [persistSyncOffset, project.id, project.source],
-  )
-
   if (!videoId) return null
 
   const sliderMax = durationMs > 0 ? durationMs : 1
@@ -568,59 +534,6 @@ export function KaraokePlayer({
       </div>
 
       <div className="flex w-full max-w-[min(100%,40rem)] flex-col gap-1">
-        {syncOpen && hasSegments && (
-          <div
-            data-karaoke-sync-controls=""
-            className="flex items-center justify-center gap-1.5 pb-1 text-xs"
-          >
-            <span className="text-[11px] font-medium text-muted-foreground">
-              Sync
-            </span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              aria-label="Highlight earlier"
-              title="Highlight earlier (-0.1s)"
-              disabled={syncOffsetMs <= -KARAOKE_SYNC_OFFSET_LIMIT_MS}
-              className="h-6 px-2 text-[11px] font-medium tabular-nums shadow-none"
-              onClick={() => adjustSyncOffset(-KARAOKE_SYNC_OFFSET_STEP_MS)}
-            >
-              Earlier -0.1s
-            </Button>
-            <span
-              data-karaoke-sync-offset=""
-              className="min-w-12 text-center text-xs font-medium tabular-nums"
-            >
-              {formatSyncOffset(syncOffsetMs)}
-            </span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              aria-label="Highlight later"
-              title="Highlight later (+0.1s)"
-              disabled={syncOffsetMs >= KARAOKE_SYNC_OFFSET_LIMIT_MS}
-              className="h-6 px-2 text-[11px] font-medium tabular-nums shadow-none"
-              onClick={() => adjustSyncOffset(KARAOKE_SYNC_OFFSET_STEP_MS)}
-            >
-              +0.1s Later
-            </Button>
-            {syncOffsetMs !== 0 && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                aria-label="Reset sync offset"
-                title="Reset sync offset"
-                className="h-6 px-2 text-[11px] text-muted-foreground shadow-none"
-                onClick={() => persistSyncOffset(0)}
-              >
-                Reset
-              </Button>
-            )}
-          </div>
-        )}
         {zoomOpen && (
           <div
             data-karaoke-zoom-controls=""
@@ -691,6 +604,9 @@ export function KaraokePlayer({
             )}
           </Button>
           <div className="order-first flex w-full items-center gap-2 px-1 sm:order-none sm:w-auto">
+            <span className="min-w-9 shrink-0 text-right text-[11px] text-muted-foreground tabular-nums">
+              {formatPlaybackTime(currentMs)}
+            </span>
             <input
               type="range"
               aria-label="Playback position"
@@ -702,8 +618,8 @@ export function KaraokePlayer({
               }
               className="h-1.5 min-w-28 flex-1 cursor-pointer accent-[var(--brand)] sm:w-36 md:w-44"
             />
-            <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
-              {formatPlaybackTime(currentMs)} / {formatPlaybackTime(durationMs)}
+            <span className="min-w-9 shrink-0 text-[11px] text-muted-foreground tabular-nums">
+              {formatPlaybackTime(durationMs)}
             </span>
           </div>
 
@@ -737,44 +653,7 @@ export function KaraokePlayer({
             )}
             onClick={() => useKaraokeStore.getState().toggleAutoFollow()}
           >
-            <LocateFixedIcon className="size-4" />
-          </Button>
-
-          <Button
-            type="button"
-            variant={syncOpen || syncOffsetMs !== 0 ? 'secondary' : 'ghost'}
-            size={syncOffsetMs !== 0 ? 'sm' : 'icon-sm'}
-            title={
-              syncOffsetMs !== 0
-                ? `Lyric sync offset (${formatSyncOffset(syncOffsetMs)})`
-                : 'Adjust lyric sync offset'
-            }
-            aria-label={
-              syncOffsetMs !== 0
-                ? `Lyric sync offset ${formatSyncOffset(syncOffsetMs)}`
-                : 'Lyric sync offset'
-            }
-            aria-pressed={syncOpen}
-            disabled={!hasSegments}
-            className={cn(
-              'shadow-none',
-              syncOffsetMs !== 0 &&
-                'h-7 gap-1 px-1.5 text-xs font-medium tabular-nums',
-              (syncOpen || syncOffsetMs !== 0) &&
-                hasSegments &&
-                'text-[var(--brand)]',
-            )}
-            onClick={() =>
-              setSyncOpen((open) => {
-                if (!open) setZoomOpen(false)
-                return !open
-              })
-            }
-          >
-            <TimerIcon className="size-4 shrink-0" />
-            {syncOffsetMs !== 0 && (
-              <span>{formatSyncOffset(syncOffsetMs)}</span>
-            )}
+            <ScrollTextIcon className="size-4" />
           </Button>
 
           <Button
@@ -793,24 +672,17 @@ export function KaraokePlayer({
           <Button
             type="button"
             variant={zoomOpen || zoom !== 1 ? 'secondary' : 'ghost'}
-            size={zoom !== 1 ? 'sm' : 'icon-sm'}
+            size="icon-sm"
             title={zoom !== 1 ? `Text size (${zoomPercent}%)` : 'Text size'}
             aria-label={zoom !== 1 ? `Text size ${zoomPercent}%` : 'Text size'}
             aria-pressed={zoomOpen}
             className={cn(
               'shadow-none',
-              zoom !== 1 && 'h-7 gap-1 px-1.5 text-xs font-medium tabular-nums',
               (zoomOpen || zoom !== 1) && 'text-[var(--brand)]',
             )}
-            onClick={() =>
-              setZoomOpen((open) => {
-                if (!open) setSyncOpen(false)
-                return !open
-              })
-            }
+            onClick={() => setZoomOpen((open) => !open)}
           >
-            <ALargeSmallIcon className="size-4 shrink-0" />
-            {zoom !== 1 && <span>{zoomPercent}%</span>}
+            <ALargeSmallIcon className="size-4" />
           </Button>
 
           <Button

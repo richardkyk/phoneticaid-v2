@@ -10,11 +10,15 @@ import {
 import { useIsMobile } from '@/hooks/use-mobile'
 import {
   KARAOKE_NUDGE_MS,
+  KARAOKE_SYNC_OFFSET_LIMIT_MS,
+  KARAOKE_SYNC_OFFSET_STEP_MS,
   MAX_KARAOKE_ZOOM,
   MIN_KARAOKE_ZOOM,
   buildKaraokeBlocks,
   clampSyncOffsetMs,
+  findSegmentIndexAtChar,
   formatLineTime,
+  formatSyncOffset,
   isMarkerInOrder,
   musicMarkers,
   outOfOrderSegments,
@@ -27,15 +31,18 @@ import {
 } from '@/lib/mobile-chrome'
 import type { WindowScrollChromeState } from '@/lib/mobile-chrome'
 import { getText } from '@/lib/piece-table'
+import { useCursorStore } from '@/lib/stores/cursor-store'
 import type { DocumentStore } from '@/lib/stores/document-store'
 import {
   addMusicMarker,
   removeMusicMarker,
   retimeLine,
   retimeMusicMarker,
+  setSyncOffset,
   useKaraokeStore,
 } from '@/lib/stores/karaoke-store'
 import type { Project } from '@/lib/stores/projects-store'
+import { useReadingsStore } from '@/lib/stores/readings-store'
 import { useRevealStore } from '@/lib/stores/reveal-store'
 import { useUiStore } from '@/lib/stores/ui-store'
 import { clamp, cn } from '@/lib/utils'
@@ -74,7 +81,8 @@ interface TimingPillProps {
 // stays hidden until hovered or focused, since a start only makes sense to
 // change while listening; touch screens show it on the playing row. A row
 // timed out of order keeps it showing, in red, until fixed.
-// Times are segment times, so "now" removes the sync offset playback adds.
+// Times shown include the sync offset, as playback uses them; stored times
+// don't, so "now" removes it.
 function TimingPill({
   attrs,
   startMs,
@@ -127,14 +135,18 @@ function TimingPill({
             title={
               outOfOrder
                 ? 'Out of order with the lines around it: skipped until fixed'
-                : undefined
+                : syncOffsetMs !== 0
+                  ? `Shifted ${formatSyncOffset(syncOffsetMs)} with every line`
+                  : undefined
             }
             className={cn(
               'min-w-14 px-1.5 text-center text-[11px] font-semibold tabular-nums',
-              outOfOrder && 'text-destructive',
+              outOfOrder
+                ? 'text-destructive'
+                : syncOffsetMs !== 0 && 'text-[var(--brand)]',
             )}
           >
-            {formatLineTime(startMs)}
+            {formatLineTime(segmentSeekMs(startMs, syncOffsetMs))}
           </span>
           {pillSeparator}
           <button
@@ -170,6 +182,81 @@ function TimingPill({
   )
 }
 
+// Shifts every line at once, shown at the top while editing timing
+function SyncOffsetBar({ syncOffsetMs }: { syncOffsetMs: number }) {
+  const shifted = syncOffsetMs !== 0
+  return (
+    <div
+      data-karaoke-sync-controls=""
+      className="pointer-events-auto flex items-center gap-0.5 rounded-full border bg-background/95 p-0.5 shadow-sm backdrop-blur-md"
+    >
+      <span className="pr-1 pl-2.5 text-[11px] font-medium whitespace-nowrap text-muted-foreground">
+        Shift all lines
+      </span>
+      <button
+        type="button"
+        aria-label="Highlight earlier"
+        title={`Every line earlier (-${KARAOKE_SYNC_OFFSET_STEP_MS / 1000}s)`}
+        disabled={syncOffsetMs <= -KARAOKE_SYNC_OFFSET_LIMIT_MS}
+        className={cn(pillButtonClass, 'hover:bg-muted disabled:opacity-40')}
+        onClick={() => setSyncOffset((ms) => ms - KARAOKE_SYNC_OFFSET_STEP_MS)}
+      >
+        <MinusIcon className="size-3" />
+      </button>
+      {pillSeparator}
+      <span
+        data-karaoke-sync-offset=""
+        className={cn(
+          'min-w-12 text-center text-[11px] font-semibold tabular-nums',
+          shifted ? 'text-[var(--brand)]' : 'text-muted-foreground',
+        )}
+      >
+        {formatSyncOffset(syncOffsetMs)}
+      </span>
+      {pillSeparator}
+      <button
+        type="button"
+        aria-label="Highlight later"
+        title={`Every line later (+${KARAOKE_SYNC_OFFSET_STEP_MS / 1000}s)`}
+        disabled={syncOffsetMs >= KARAOKE_SYNC_OFFSET_LIMIT_MS}
+        className={cn(pillButtonClass, 'hover:bg-muted disabled:opacity-40')}
+        onClick={() => setSyncOffset((ms) => ms + KARAOKE_SYNC_OFFSET_STEP_MS)}
+      >
+        <PlusIcon className="size-3" />
+      </button>
+      {pillSeparator}
+      <button
+        type="button"
+        aria-label="Reset sync offset"
+        title="Reset the shift"
+        disabled={!shifted}
+        className={cn(
+          pillButtonClass,
+          'text-muted-foreground hover:bg-muted disabled:opacity-40',
+        )}
+        onClick={() => setSyncOffset(0)}
+      >
+        Reset
+      </button>
+    </div>
+  )
+}
+
+// Leaves karaoke to change a character or its reading in the editor, with
+// the character selected and its readings open. Entering karaoke again
+// comes back to the line the cursor is on.
+function editInEditor(index: number) {
+  const karaoke = useKaraokeStore.getState()
+  const projectId = karaoke.projectId
+  karaoke.exit()
+  useKaraokeStore.setState({ resumeProjectId: projectId })
+  // once the editor has mounted
+  requestAnimationFrame(() => {
+    useCursorStore.getState().selectRange(index, index + 1)
+    useReadingsStore.getState().setPicking(index)
+  })
+}
+
 interface KaraokeViewProps {
   project: Project
   document: DocumentStore
@@ -190,6 +277,8 @@ export function KaraokeView({
 }: KaraokeViewProps) {
   const narrow = useIsMobile()
   const settingsDrawerOpen = useUiStore((s) => s.settingsDrawerOpen)
+  const chromeHidden = useUiStore((s) => s.mobileChromeHidden)
+  const playing = useKaraokeStore((s) => s.playing)
   const autoFollow = useKaraokeStore((s) => s.autoFollow)
   const videoVisible = useKaraokeStore((s) => s.videoVisible)
   const zoom = useKaraokeStore((s) => s.zoom)
@@ -528,6 +617,30 @@ export function KaraokeView({
     }
   }, [narrow])
 
+  // Lines scroll by themselves while playing, which never hides the header,
+  // so playing hides it. Scrolling up shows it again.
+  useEffect(() => {
+    if (!narrow || !playing || settingsDrawerOpenRef.current) return
+    scrollChromeRef.current = {
+      chrome: { hidden: true, accumulatedY: 0 },
+      lastScrollY: scrollChromeRef.current.lastScrollY,
+    }
+    useUiStore.getState().setMobileChromeHidden(true)
+  }, [narrow, playing])
+
+  // Back from editing text: start from the line the cursor is on
+  useEffect(() => {
+    const karaoke = useKaraokeStore.getState()
+    if (karaoke.resumeProjectId !== project.id) return
+    useKaraokeStore.setState({ resumeProjectId: null })
+    const segs = project.source?.segments ?? []
+    const index = findSegmentIndexAtChar(segs, useCursorStore.getState().index)
+    if (index < 0) return
+    karaoke.setAutoFollow(true)
+    karaoke.requestSeek(segmentSeekMs(segs[index].startMs, syncOffsetMs))
+    // only on entering
+  }, [])
+
   useEffect(() => {
     settingsDrawerOpenRef.current = settingsDrawerOpen
     if (!narrow || !settingsDrawerOpen) return
@@ -566,7 +679,9 @@ export function KaraokeView({
   const started = activeSegmentIndex >= 0 || activeMarker !== null
   const markerAfter = new Set(markers.map((m) => m.at))
 
-  const renderMarker = (index: number) => {
+  // spaced: it sits in a stanza break, which it takes the space of, split
+  // evenly around it
+  const renderMarker = (index: number, spaced: boolean) => {
     const marker = markers[index]
     const isActive = activeMarker === index
     const outOfOrder = !isMarkerInOrder(segments ?? [], marker)
@@ -585,6 +700,7 @@ export function KaraokeView({
         }}
         className={cn(
           'flex items-center justify-center rounded-full px-4 py-1.5 transition-all duration-300 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]',
+          spaced && !timingEdit && 'my-3 sm:my-4',
           isActive
             ? 'scale-110 bg-[var(--brand)]/10 text-[var(--brand)] ring-1 ring-[var(--brand)]/25'
             : 'text-muted-foreground opacity-50 hover:opacity-80',
@@ -603,7 +719,10 @@ export function KaraokeView({
     return (
       <div
         key={key}
-        className="group/timing relative flex flex-col items-center pb-5"
+        className={cn(
+          'group/timing relative flex flex-col items-center pb-7',
+          spaced && 'my-3 sm:my-4',
+        )}
       >
         {icon}
         <TimingPill
@@ -647,6 +766,21 @@ export function KaraokeView({
         className="pointer-events-none sticky top-0 z-10 -mb-14 h-14 bg-gradient-to-b from-[var(--paper-bg)] via-[var(--paper-bg)]/80 to-transparent md:top-12"
       />
 
+      {timingEdit && (segments?.length ?? 0) > 0 && (
+        <div
+          className="pointer-events-none sticky z-20 -mb-8 flex h-8 justify-center px-4 transition-[top] duration-200 ease-out"
+          style={{
+            top: !narrow
+              ? '3.5rem'
+              : chromeHidden
+                ? 'calc(env(safe-area-inset-top) + 0.5rem)'
+                : 'calc(env(safe-area-inset-top) + 3.5rem)',
+          }}
+        >
+          <SyncOffsetBar syncOffsetMs={syncOffsetMs} />
+        </div>
+      )}
+
       <div className="w-full px-4 py-[28vh] sm:px-8">
         <div className="mx-auto flex w-full max-w-[min(100%,calc(42rem*max(1,var(--karaoke-scale,1))))] flex-col items-center gap-2.5 sm:gap-3">
           {blocks.length === 0 ? (
@@ -655,6 +789,21 @@ export function KaraokeView({
             </p>
           ) : (
             blocks.flatMap((block, blockIdx) => {
+              // Markers go before the first line starting at or after them
+              const rows: Array<ReactNode> = []
+              const markersBefore: Array<number> = []
+              while (
+                nextMarker < markers.length &&
+                markers[nextMarker].at <= block.charStart
+              ) {
+                markersBefore.push(nextMarker++)
+              }
+              for (const index of markersBefore) {
+                rows.push(renderMarker(index, block.hasStanzaBreakBefore))
+              }
+              const stanzaBreak =
+                block.hasStanzaBreakBefore && markersBefore.length === 0
+
               const isTimed = block.segmentIndex >= 0
               const isActive =
                 isTimed &&
@@ -668,7 +817,9 @@ export function KaraokeView({
 
               const blockClassName = cn(
                 'group relative w-full rounded-2xl px-4 py-3 text-center transition-all duration-300 ease-out sm:px-6 sm:py-3.5',
-                block.hasStanzaBreakBefore && 'mt-6 sm:mt-8',
+                stanzaBreak && 'mt-6 sm:mt-8',
+                // room below the text for the timing pill
+                timingEdit && 'pb-6 sm:pb-7',
                 isTimed &&
                   'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]',
                 isActive
@@ -686,7 +837,7 @@ export function KaraokeView({
                     {block.lines.map((line, lineIdx) => (
                       <div
                         key={`${block.id}-l-${lineIdx}`}
-                        className="flex flex-wrap items-end justify-center gap-x-[calc(0.125rem*var(--karaoke-scale,1))] gap-y-[calc(0.5rem*var(--karaoke-scale,1))] sm:gap-x-[calc(0.25rem*var(--karaoke-scale,1))]"
+                        className="flex flex-wrap items-end justify-center gap-x-[calc(0.125rem*var(--karaoke-scale,1))] gap-y-[calc(0.75rem*var(--karaoke-scale,1))] sm:gap-x-[calc(0.25rem*var(--karaoke-scale,1))]"
                       >
                         {line.map((charItem) => {
                           const shown = display?.[charItem.index]
@@ -697,6 +848,7 @@ export function KaraokeView({
                             Boolean(hidden?.[charItem.index]) && !peeking
                           const visiblePinyin =
                             showPinyin && Boolean(reading) && !pinyinHidden
+                          const editable = timingEdit && visiblePinyin
 
                           return (
                             <span
@@ -710,7 +862,23 @@ export function KaraokeView({
                               {showPinyin && (
                                 <span
                                   aria-hidden={!visiblePinyin || undefined}
+                                  data-karaoke-pinyin={charItem.index}
+                                  title={
+                                    editable
+                                      ? 'Change in the editor'
+                                      : undefined
+                                  }
+                                  onClick={
+                                    editable
+                                      ? (e) => {
+                                          e.stopPropagation()
+                                          editInEditor(charItem.index)
+                                        }
+                                      : undefined
+                                  }
                                   className={cn(
+                                    editable &&
+                                      'cursor-pointer rounded underline decoration-current/30 decoration-dotted underline-offset-4 hover:bg-[var(--brand)]/10',
                                     'h-[1.35em] px-0.5 font-sans text-[calc(0.6875rem*var(--karaoke-scale,1))] leading-[1.35] whitespace-nowrap sm:text-[calc(0.75rem*var(--karaoke-scale,1))]',
                                     !visiblePinyin && 'invisible',
                                     isActive
@@ -723,7 +891,7 @@ export function KaraokeView({
                               )}
                               <span
                                 className={cn(
-                                  'font-chinese text-[calc(1.6rem*var(--karaoke-scale,1))] leading-snug tracking-wide sm:text-[calc(2rem*var(--karaoke-scale,1))]',
+                                  'font-chinese text-[calc(1.6rem*var(--karaoke-scale,1))] leading-none tracking-wide sm:text-[calc(2rem*var(--karaoke-scale,1))]',
                                   isActive && 'text-foreground',
                                 )}
                               >
@@ -809,18 +977,10 @@ export function KaraokeView({
                 lyric
               )
 
-              // Markers go before the first line starting at or after them
-              const rows: Array<ReactNode> = []
-              while (
-                nextMarker < markers.length &&
-                markers[nextMarker].at <= block.charStart
-              ) {
-                rows.push(renderMarker(nextMarker++))
-              }
               rows.push(row)
               if (blockIdx === blocks.length - 1) {
                 while (nextMarker < markers.length) {
-                  rows.push(renderMarker(nextMarker++))
+                  rows.push(renderMarker(nextMarker++, false))
                 }
               }
               return rows

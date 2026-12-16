@@ -400,6 +400,22 @@ export function formatPlaybackTime(ms: number): string {
   return `${minutes}:${ss}`
 }
 
+// How close to the end a stopped player counts as finished
+const PLAYBACK_END_SLACK_MS = 500
+
+// Whether the song has played to its end, so no line is lit any more
+export function isPlaybackEnded(
+  currentMs: number,
+  durationMs: number,
+  playing: boolean,
+): boolean {
+  return (
+    !playing &&
+    durationMs > 0 &&
+    currentMs >= durationMs - PLAYBACK_END_SLACK_MS
+  )
+}
+
 // A line's start time to the tenth of a second, e.g. 1:05.3
 export function formatLineTime(ms: number): string {
   const tenths = Math.max(0, Math.round(ms / 100))

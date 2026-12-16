@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, createElement, createRef } from 'react'
+import { Fragment, act, createElement, createRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Document } from '@/components/document'
@@ -36,6 +36,7 @@ import {
   outOfOrderSegments,
   formatPlaybackTime,
   formatSyncOffset,
+  isPlaybackEnded,
   karaokeHighlightTimeMs,
   nextPlaybackRate,
   reanchorPlaybackClock,
@@ -56,7 +57,9 @@ import {
   useDocumentStore,
 } from '@/lib/stores/document-store'
 import { useHistoryStore } from '@/lib/stores/history-store'
+import { useCursorStore } from '@/lib/stores/cursor-store'
 import { useKaraokeStore } from '@/lib/stores/karaoke-store'
+import { useReadingsStore } from '@/lib/stores/readings-store'
 import { useProjectsStore } from '@/lib/stores/projects-store'
 import type { Project } from '@/lib/stores/projects-store'
 import { useRevealStore } from '@/lib/stores/reveal-store'
@@ -1139,6 +1142,17 @@ describe('buildKaraokeBlocks and KaraokeView', () => {
       scrollWindowTo(480)
       expect(useUiStore.getState().mobileChromeHidden).toBe(true)
 
+      // Starting playback hides it without any scrolling
+      scrollWindowTo(400)
+      expect(useUiStore.getState().mobileChromeHidden).toBe(false)
+      act(() => {
+        useKaraokeStore.getState().setPlaybackState({ playing: true })
+      })
+      expect(useUiStore.getState().mobileChromeHidden).toBe(true)
+      act(() => {
+        useKaraokeStore.getState().setPlaybackState({ playing: false })
+      })
+
       // Unmounting resets mobileChromeHidden to false and resets window scroll
       scrollToSpy.mockClear()
       act(() => root.unmount())
@@ -1420,6 +1434,17 @@ describe('buildKaraokeBlocks and KaraokeView', () => {
       act(() => root.unmount())
       host.remove()
     }
+  })
+})
+
+describe('isPlaybackEnded', () => {
+  it('counts a stopped player at the end as finished', () => {
+    expect(isPlaybackEnded(251000, 251000, false)).toBe(true)
+    expect(isPlaybackEnded(250700, 251000, false)).toBe(true)
+    // still playing, paused earlier, or no duration yet
+    expect(isPlaybackEnded(251000, 251000, true)).toBe(false)
+    expect(isPlaybackEnded(200000, 251000, false)).toBe(false)
+    expect(isPlaybackEnded(0, 0, false)).toBe(false)
   })
 })
 
@@ -1811,10 +1836,21 @@ describe('KaraokePlayer and Document sync integration', () => {
     const renderPlayer = (activeSegmentIndex: number) => {
       const latest = useProjectsStore.getState().getActiveProject()
       root.render(
-        createElement(KaraokePlayer, {
-          project: latest,
-          activeSegmentIndex,
-        }),
+        createElement(
+          Fragment,
+          null,
+          createElement(KaraokeView, {
+            project: latest,
+            document: useDocumentStore.getState(),
+            analysis: getAnalysis(latest.pt, undefined),
+            display: null,
+            activeSegmentIndex,
+          }),
+          createElement(KaraokePlayer, {
+            project: latest,
+            activeSegmentIndex,
+          }),
+        ),
       )
     }
 
@@ -1827,15 +1863,13 @@ describe('KaraokePlayer and Document sync integration', () => {
         yt.emitReady()
       })
 
-      // Open sync controls strip
-      const syncToggle = host.querySelector<HTMLButtonElement>(
-        'button[aria-label^="Lyric sync offset"]',
-      )!
-      expect(syncToggle.getAttribute('aria-pressed')).toBe('false')
+      // The shift for every line shows at the top while editing timing
+      expect(host.querySelector('[data-karaoke-sync-controls]')).toBeNull()
       act(() => {
-        syncToggle.click()
+        useKaraokeStore.getState().toggleTimingEdit()
+        renderPlayer(0)
       })
-      expect(syncToggle.getAttribute('aria-pressed')).toBe('true')
+      expect(host.querySelector('[data-karaoke-sync-controls]')).not.toBeNull()
       expect(
         host.querySelector('[data-karaoke-sync-offset]')?.textContent,
       ).toBe('0.0s')
@@ -1858,6 +1892,10 @@ describe('KaraokePlayer and Document sync integration', () => {
       expect(
         host.querySelector('[data-karaoke-sync-offset]')?.textContent,
       ).toBe('-0.2s')
+      // each line's time shows the shift, colored
+      const lineStart = host.querySelector('[data-karaoke-line-start]')!
+      expect(lineStart.textContent).toBe('0:00.8')
+      expect(lineStart.className).toContain('text-[var(--brand)]')
 
       // Stepping to the next line (down arrow) seeks to segment 1 startMs + (-200) = 3800ms
       act(() => {
@@ -1891,6 +1929,11 @@ describe('KaraokePlayer and Document sync integration', () => {
       })
       const savedSource = useProjectsStore.getState().getActiveProject().source!
       expect('syncOffsetMs' in savedSource).toBe(false)
+      // undo brings the shift back
+      act(() => useHistoryStore.getState().undo())
+      expect(
+        useProjectsStore.getState().getActiveProject().source?.syncOffsetMs,
+      ).toBe(-100)
     } finally {
       act(() => root.unmount())
       host.remove()
@@ -2017,7 +2060,7 @@ describe('KaraokePlayer and Document sync integration', () => {
     }
   })
 
-  it('toggles text size controls in KaraokePlayer, adjusts/resets zoom, and stays mutually exclusive with sync controls', async () => {
+  it('toggles text size controls in KaraokePlayer and adjusts/resets zoom without resizing its button', async () => {
     installMockYT(0, 60)
     const segments: Array<TranscriptSegment> = [
       { startMs: 1000, endMs: 3000, charStart: 0, charEnd: 4 },
@@ -2041,9 +2084,6 @@ describe('KaraokePlayer and Document sync integration', () => {
         await Promise.resolve()
       })
 
-      const syncToggle = host.querySelector<HTMLButtonElement>(
-        'button[aria-label^="Lyric sync offset"]',
-      )!
       const zoomToggle = host.querySelector<HTMLButtonElement>(
         'button[aria-label^="Text size"]',
       )!
@@ -2051,17 +2091,9 @@ describe('KaraokePlayer and Document sync integration', () => {
       expect(zoomToggle.getAttribute('aria-pressed')).toBe('false')
       expect(host.querySelector('[data-karaoke-zoom-controls]')).toBeNull()
 
-      // Open sync first, then open text size -> sync closes
-      act(() => {
-        syncToggle.click()
-      })
-      expect(host.querySelector('[data-karaoke-sync-controls]')).not.toBeNull()
-      expect(host.querySelector('[data-karaoke-zoom-controls]')).toBeNull()
-
       act(() => {
         zoomToggle.click()
       })
-      expect(host.querySelector('[data-karaoke-sync-controls]')).toBeNull()
       expect(host.querySelector('[data-karaoke-zoom-controls]')).not.toBeNull()
       expect(zoomToggle.getAttribute('aria-pressed')).toBe('true')
       expect(host.querySelector('[data-karaoke-zoom-value]')?.textContent).toBe(
@@ -2071,7 +2103,7 @@ describe('KaraokePlayer and Document sync integration', () => {
         host.querySelector('button[aria-label="Reset text size"]'),
       ).toBeNull()
 
-      // Zoom in -> 115%, inline percent appears on button, Reset appears
+      // Zoom in -> 115%, Reset appears
       const zoomInBtn = host.querySelector<HTMLButtonElement>(
         'button[aria-label="Zoom in"]',
       )!
@@ -2086,7 +2118,8 @@ describe('KaraokePlayer and Document sync integration', () => {
         '115%',
       )
       expect(zoomToggle.getAttribute('aria-label')).toBe('Text size 115%')
-      expect(zoomToggle.textContent).toContain('115%')
+      // the button stays an icon, so the bar doesn't shift
+      expect(zoomToggle.textContent).toBe('')
 
       // Zoom out back to 100%, then to 85%
       act(() => {
@@ -2110,13 +2143,6 @@ describe('KaraokePlayer and Document sync integration', () => {
         '100%',
       )
       expect(zoomToggle.getAttribute('aria-label')).toBe('Text size')
-
-      // Opening sync closes text size strip
-      act(() => {
-        syncToggle.click()
-      })
-      expect(host.querySelector('[data-karaoke-sync-controls]')).not.toBeNull()
-      expect(host.querySelector('[data-karaoke-zoom-controls]')).toBeNull()
     } finally {
       act(() => root.unmount())
       host.remove()
@@ -2285,6 +2311,97 @@ describe('KaraokeView timing edit', () => {
     useKaraokeStore.getState().exit()
   })
 
+  it('opens a character in the editor from its pinyin, then comes back to its line', () => {
+    const text = '你好\n世界'
+    const segments: Array<TranscriptSegment> = [
+      { startMs: 1000, endMs: 0, charStart: 0, charEnd: 2 },
+      { startMs: 4000, endMs: 0, charStart: 3, charEnd: 5 },
+    ]
+    const project: Project = {
+      ...makeProject('p-jump', youtubeSource(segments)),
+      pt: createPieceTable(text),
+    }
+    useProjectsStore.setState({ projects: [project], activeId: 'p-jump' })
+    useKaraokeStore.getState().enter('p-jump')
+    act(() => useKaraokeStore.getState().toggleTimingEdit())
+    const raf = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation((cb) => {
+        cb(0)
+        return 0
+      })
+    const lexicon = parseLexicon('你好\tnǐ hǎo\t1\n世界\tshì jiè\t1\n')
+    const doc = {
+      ...useDocumentStore.getState(),
+      showPinyin: true,
+      pinyinMode: 'all' as const,
+    }
+
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    const render = () =>
+      act(() => {
+        root.render(
+          createElement(KaraokeView, {
+            project,
+            document: doc,
+            analysis: getAnalysis(project.pt, lexicon),
+            display: null,
+            activeSegmentIndex: -1,
+          }),
+        )
+      })
+
+    try {
+      render()
+      const pinyin = host.querySelector<HTMLElement>(
+        '[data-karaoke-pinyin="4"]',
+      )!
+      expect(pinyin.textContent).toBe('jiè')
+      const seeks = useKaraokeStore.getState().seekRequest
+      act(() => pinyin.click())
+
+      // left karaoke without seeking, with the character picked in the editor
+      expect(useKaraokeStore.getState().active).toBe(false)
+      expect(useKaraokeStore.getState().seekRequest).toBe(seeks)
+      expect(useCursorStore.getState().getSelection()).toMatchObject({
+        start: { index: 4 },
+        end: { index: 5 },
+      })
+      expect(useReadingsStore.getState().picking).toBe(4)
+      act(() => root.unmount())
+
+      // entering again reopens timing edit at the cursor's line
+      useKaraokeStore.getState().enter('p-jump')
+      expect(useKaraokeStore.getState().timingEdit).toBe(true)
+      const again = createRoot(host)
+      act(() => {
+        again.render(
+          createElement(KaraokeView, {
+            project,
+            document: doc,
+            analysis: getAnalysis(project.pt, lexicon),
+            display: null,
+            activeSegmentIndex: -1,
+          }),
+        )
+      })
+      expect(useKaraokeStore.getState().seekRequest?.ms).toBe(4000)
+      expect(useKaraokeStore.getState().resumeProjectId).toBeNull()
+      act(() => again.unmount())
+
+      // only once
+      useKaraokeStore.getState().exit()
+      useKaraokeStore.getState().enter('p-jump')
+      expect(useKaraokeStore.getState().timingEdit).toBe(false)
+    } finally {
+      raf.mockRestore()
+      useReadingsStore.getState().setPicking(null)
+      host.remove()
+    }
+  })
+
   it('adds, retimes and removes music markers, undoably', () => {
     // a 10s intro and a long gap after line 1 are found from the timing
     const text = '一二三\n四五六\n七八九\n十十十'
@@ -2418,11 +2535,12 @@ describe('KaraokeView timing edit', () => {
         )!
 
     render()
+    // shown with the +0.2s sync offset, as playback uses them
     expect(
       Array.from(host.querySelectorAll('[data-karaoke-line-start]')).map(
         (el) => el.textContent,
       ),
-    ).toEqual(['0:01.0', '0:04.0'])
+    ).toEqual(['0:01.2', '0:04.2'])
 
     const toggles = useKaraokeStore.getState().playToggleSeq
     act(() => lineButton(1, 'Start earlier').click())
