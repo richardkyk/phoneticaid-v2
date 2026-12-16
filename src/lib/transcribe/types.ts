@@ -103,6 +103,13 @@ export interface TranscriptSegment {
   charEnd: number
 }
 
+// A ♪ shown after the line that ends at text offset `at` (0: before the
+// first line), lit from `startMs` until the next line starts
+export interface MusicMarker {
+  at: number
+  startMs: number
+}
+
 export interface ProjectSource {
   kind: 'youtube' | 'audio'
   url?: string
@@ -113,6 +120,9 @@ export interface ProjectSource {
   contentType?: TranscribeContentType
   provider?: string
   segments?: Array<TranscriptSegment>
+  // set once markers are added or removed by hand; until then they are
+  // found from the timing
+  markers?: Array<MusicMarker>
   syncOffsetMs?: number
 }
 
@@ -176,6 +186,14 @@ export const projectSourceSchema = z.object({
   contentType: z.enum(TRANSCRIBE_CONTENT_TYPES).optional(),
   provider: z.string().max(100).optional(),
   segments: z.array(transcriptSegmentSchema).optional(),
+  markers: z
+    .array(
+      z.object({
+        at: z.number().int().min(0),
+        startMs: z.number().int().min(0),
+      }),
+    )
+    .optional(),
   syncOffsetMs: z
     .number()
     .int()

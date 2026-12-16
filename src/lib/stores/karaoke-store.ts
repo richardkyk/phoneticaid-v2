@@ -3,10 +3,14 @@ import { persist } from 'zustand/middleware'
 import {
   canUseKaraoke,
   clampKaraokeZoom,
+  compareMarkers,
+  defaultMarkerStartMs,
+  musicMarkers,
   setLineStartMs,
   stepKaraokeZoom,
 } from '../karaoke'
 import type { KaraokePlaybackRate } from '../karaoke'
+import type { MusicMarker, ProjectSource } from '../transcribe/types'
 import { useHistoryStore } from './history-store'
 import { useProjectsStore } from './projects-store'
 
@@ -168,23 +172,20 @@ export const useKaraokeStore = create<KaraokeState>()(
   ),
 )
 
-// Sets when a karaoke line starts, as an undoable edit of the active
-// project's transcript segments
-export function retimeLine(
-  charStart: number,
-  charEnd: number,
-  startMs: number,
-) {
-  const projects = useProjectsStore.getState()
-  const source = projects.getActiveProject().source
+// Changes the active project's source as one undoable edit. Undo and redo
+// set only the changed fields, so later source changes survive them.
+function editSource(change: (source: ProjectSource) => Partial<ProjectSource>) {
+  const source = useProjectsStore.getState().getActiveProject().source
   if (!source) return
-  const before = source.segments ?? []
-  const after = setLineStartMs(before, charStart, charEnd, startMs)
-  const apply = (segments: typeof before) => {
+  const after = change(source)
+  const before = Object.fromEntries(
+    Object.keys(after).map((key) => [key, source[key as keyof ProjectSource]]),
+  ) as Partial<ProjectSource>
+  const apply = (patch: Partial<ProjectSource>) => {
     const state = useProjectsStore.getState()
     const current = state.getActiveProject().source
     if (current)
-      state.setActiveProjectAttribute({ source: { ...current, segments } })
+      state.setActiveProjectAttribute({ source: { ...current, ...patch } })
   }
 
   useHistoryStore.getState().push({
@@ -192,6 +193,56 @@ export function retimeLine(
     redo: () => apply(after),
   })
   apply(after)
+}
+
+// Sets when a karaoke line starts
+export function retimeLine(
+  charStart: number,
+  charEnd: number,
+  startMs: number,
+) {
+  editSource((source) => ({
+    segments: setLineStartMs(
+      source.segments ?? [],
+      charStart,
+      charEnd,
+      startMs,
+    ),
+  }))
+}
+
+// Edits the music markers. The first edit keeps the markers found from the
+// timing, so adding one doesn't drop the rest.
+function editMarkers(
+  change: (
+    markers: Array<MusicMarker>,
+    source: ProjectSource,
+  ) => Array<MusicMarker>,
+) {
+  editSource((source) => ({
+    markers: change(musicMarkers(source).slice(), source).sort(compareMarkers),
+  }))
+}
+
+export function addMusicMarker(at: number) {
+  editMarkers((markers, source) => [
+    ...markers,
+    { at, startMs: defaultMarkerStartMs(source.segments ?? [], at) },
+  ])
+}
+
+export function removeMusicMarker(index: number) {
+  editMarkers((markers) => markers.filter((_, i) => i !== index))
+}
+
+export function retimeMusicMarker(index: number, startMs: number) {
+  editMarkers((markers) =>
+    markers.map((marker, i) =>
+      i === index
+        ? { ...marker, startMs: Math.round(Math.max(0, startMs)) }
+        : marker,
+    ),
+  )
 }
 
 // Exit Karaoke mode if the active project changes, starts importing, or loses

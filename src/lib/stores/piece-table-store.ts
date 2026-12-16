@@ -7,7 +7,7 @@ import {
   PieceTable,
   styleAt,
 } from '../piece-table'
-import { shiftSegmentsForEdit } from '../karaoke'
+import { shiftMarkersForEdit, shiftSegmentsForEdit } from '../karaoke'
 import { normalisePosition, Position } from '../layout'
 import { toDisplayScript } from '../script'
 import { mergeStyle, normalizeStyle } from '../text-style'
@@ -48,17 +48,28 @@ function commit(
   const setActiveProjectAttribute =
     useProjectsStore.getState().setActiveProjectAttribute
   const originalSource = useProjectsStore.getState().getActiveProject().source
-  const source = originalSource?.segments
-    ? {
-        ...originalSource,
-        segments: shiftSegmentsForEdit(
-          originalSource.segments,
-          edit.at,
-          edit.deleted,
-          edit.inserted,
-        ),
-      }
-    : originalSource
+  const source =
+    originalSource?.segments || originalSource?.markers
+      ? {
+          ...originalSource,
+          ...(originalSource.segments && {
+            segments: shiftSegmentsForEdit(
+              originalSource.segments,
+              edit.at,
+              edit.deleted,
+              edit.inserted,
+            ),
+          }),
+          ...(originalSource.markers && {
+            markers: shiftMarkersForEdit(
+              originalSource.markers,
+              edit.at,
+              edit.deleted,
+              edit.inserted,
+            ),
+          }),
+        }
+      : originalSource
   const apply = (next: PieceTable, nextSource: typeof source) =>
     setActiveProjectAttribute(
       nextSource ? { pt: next, source: nextSource } : { pt: next },

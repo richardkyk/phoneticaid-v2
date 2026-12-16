@@ -1,6 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react'
-import type { CSSProperties } from 'react'
-import { MinusIcon, MusicIcon, PlusIcon, TimerIcon } from 'lucide-react'
+import { Fragment, useCallback, useEffect, useMemo, useRef } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
+import {
+  MinusIcon,
+  MusicIcon,
+  PlusIcon,
+  TimerIcon,
+  Trash2Icon,
+} from 'lucide-react'
 import { useIsMobile } from '@/hooks/use-mobile'
 import {
   KARAOKE_NUDGE_MS,
@@ -9,11 +15,11 @@ import {
   buildKaraokeBlocks,
   clampSyncOffsetMs,
   formatLineTime,
-  karaokeBreaks,
+  isMarkerInOrder,
+  musicMarkers,
   outOfOrderSegments,
   segmentSeekMs,
 } from '@/lib/karaoke'
-import type { KaraokeLyricBlock } from '@/lib/karaoke'
 import {
   INITIAL_CHROME_STATE,
   INITIAL_WINDOW_SCROLL_STATE,
@@ -22,7 +28,13 @@ import {
 import type { WindowScrollChromeState } from '@/lib/mobile-chrome'
 import { getText } from '@/lib/piece-table'
 import type { DocumentStore } from '@/lib/stores/document-store'
-import { retimeLine, useKaraokeStore } from '@/lib/stores/karaoke-store'
+import {
+  addMusicMarker,
+  removeMusicMarker,
+  retimeLine,
+  retimeMusicMarker,
+  useKaraokeStore,
+} from '@/lib/stores/karaoke-store'
 import type { Project } from '@/lib/stores/projects-store'
 import { useRevealStore } from '@/lib/stores/reveal-store'
 import { useUiStore } from '@/lib/stores/ui-store'
@@ -38,44 +50,55 @@ type GestureEvent = UIEvent & {
   scale: number
 }
 
-interface LineTimingControlsProps {
-  block: KaraokeLyricBlock
-  syncOffsetMs: number
+const pillButtonClass =
+  'inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-[11px] font-medium tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]'
+const pillSeparator = (
+  <span aria-hidden="true" className="h-3.5 w-px bg-border" />
+)
+
+interface TimingPillProps {
+  // data attributes, to find the pill
+  attrs: Record<string, string | number>
+  startMs: number | null
+  // shown in place of the time when there is none
+  emptyLabel?: string
   isActive: boolean
-  // the start falls outside the lines around it, so the line is skipped
+  // the start falls outside the lines around it, so it is skipped
   outOfOrder: boolean
+  syncOffsetMs: number
+  onSetStart: (ms: number) => void
+  children?: ReactNode
 }
 
-// A pill docked on the line's bottom edge while editing timing. It stays
-// hidden until the line is hovered or focused, since a start only makes sense
-// to change while listening; touch screens show it on the playing line. A
-// line timed out of order keeps it showing, in red, until fixed.
+// A pill docked on a line's or marker's bottom edge while editing timing. It
+// stays hidden until hovered or focused, since a start only makes sense to
+// change while listening; touch screens show it on the playing row. A row
+// timed out of order keeps it showing, in red, until fixed.
 // Times are segment times, so "now" removes the sync offset playback adds.
-function LineTimingControls({
-  block,
-  syncOffsetMs,
+function TimingPill({
+  attrs,
+  startMs,
+  emptyLabel,
   isActive,
   outOfOrder,
-}: LineTimingControlsProps) {
-  const setStart = (ms: number) =>
-    retimeLine(block.charStart, block.charEnd, Math.max(0, ms))
-  // Nudges replay the line from its new start, so you hear the change
+  syncOffsetMs,
+  onSetStart,
+  children,
+}: TimingPillProps) {
+  // Nudges replay from the new start, so you hear the change
   const nudge = (deltaMs: number) => {
-    const ms = Math.max(0, block.startMs! + deltaMs)
-    setStart(ms)
+    const ms = Math.max(0, startMs! + deltaMs)
+    onSetStart(ms)
     const karaoke = useKaraokeStore.getState()
     karaoke.requestSeek(segmentSeekMs(ms, syncOffsetMs))
     if (!karaoke.playing) karaoke.requestPlayToggle()
   }
   const setToNow = () =>
-    setStart(useKaraokeStore.getState().currentMs - syncOffsetMs)
-  const segmentClass =
-    'inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-[11px] font-medium tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]'
-  const separator = <span aria-hidden="true" className="h-3.5 w-px bg-border" />
+    onSetStart(Math.max(0, useKaraokeStore.getState().currentMs - syncOffsetMs))
 
   return (
     <div
-      data-karaoke-timing={block.charStart}
+      {...attrs}
       className={cn(
         'pointer-events-none absolute bottom-3 left-1/2 z-10 flex -translate-x-1/2 translate-y-1/2 items-center gap-0.5 rounded-full border bg-background p-0.5 opacity-0 shadow-sm transition-opacity duration-150',
         'group-hover/timing:pointer-events-auto group-hover/timing:opacity-100 group-focus-within/timing:pointer-events-auto group-focus-within/timing:opacity-100',
@@ -86,18 +109,18 @@ function LineTimingControls({
             : 'border-border',
       )}
     >
-      {block.startMs !== null ? (
+      {startMs !== null ? (
         <>
           <button
             type="button"
             aria-label="Start earlier"
             title={`Start earlier (-${KARAOKE_NUDGE_MS / 1000}s) and replay`}
-            className={cn(segmentClass, 'hover:bg-muted')}
+            className={cn(pillButtonClass, 'hover:bg-muted')}
             onClick={() => nudge(-KARAOKE_NUDGE_MS)}
           >
             <MinusIcon className="size-3" />
           </button>
-          {separator}
+          {pillSeparator}
           <span
             data-karaoke-line-start=""
             data-karaoke-out-of-order={outOfOrder ? '' : undefined}
@@ -111,14 +134,14 @@ function LineTimingControls({
               outOfOrder && 'text-destructive',
             )}
           >
-            {formatLineTime(block.startMs)}
+            {formatLineTime(startMs)}
           </span>
-          {separator}
+          {pillSeparator}
           <button
             type="button"
             aria-label="Start later"
             title={`Start later (+${KARAOKE_NUDGE_MS / 1000}s) and replay`}
-            className={cn(segmentClass, 'hover:bg-muted')}
+            className={cn(pillButtonClass, 'hover:bg-muted')}
             onClick={() => nudge(KARAOKE_NUDGE_MS)}
           >
             <PlusIcon className="size-3" />
@@ -126,15 +149,15 @@ function LineTimingControls({
         </>
       ) : (
         <span className="px-2.5 text-[11px] whitespace-nowrap text-muted-foreground">
-          {block.segmentIndex >= 0 ? 'Plays with the line above' : 'Untimed'}
+          {emptyLabel}
         </span>
       )}
       <button
         type="button"
         aria-label="Start this line now"
-        title="Start this line at the current playback time"
+        title="Start at the current playback time"
         className={cn(
-          segmentClass,
+          pillButtonClass,
           'bg-[var(--brand)] whitespace-nowrap text-white hover:bg-[var(--brand)]/90',
         )}
         onClick={setToNow}
@@ -142,6 +165,7 @@ function LineTimingControls({
         <TimerIcon className="size-3" />
         Set to now
       </button>
+      {children}
     </div>
   )
 }
@@ -152,9 +176,8 @@ interface KaraokeViewProps {
   analysis: TextAnalysis
   display: string | null
   activeSegmentIndex: number
-  // the line an instrumental break follows while one plays (-1 for the
-  // intro), else null
-  activeBreak?: number | null
+  // the music marker playing, as its index in musicMarkers(source), else null
+  activeMarker?: number | null
 }
 
 export function KaraokeView({
@@ -163,7 +186,7 @@ export function KaraokeView({
   analysis,
   display,
   activeSegmentIndex,
-  activeBreak = null,
+  activeMarker = null,
 }: KaraokeViewProps) {
   const narrow = useIsMobile()
   const settingsDrawerOpen = useUiStore((s) => s.settingsDrawerOpen)
@@ -185,12 +208,7 @@ export function KaraokeView({
     () => outOfOrderSegments(segments ?? []),
     [segments],
   )
-  // the lines followed by a break (-1 for the intro), keyed to the break start
-  const breakStarts = useMemo(
-    () =>
-      new Map(karaokeBreaks(segments ?? []).map((b) => [b.after, b.startMs])),
-    [segments],
-  )
+  const markers = useMemo(() => musicMarkers(project.source), [project.source])
 
   const rootRef = useRef<HTMLDivElement>(null)
   const targetElsRef = useRef(new Map<string, HTMLElement>())
@@ -252,8 +270,8 @@ export function KaraokeView({
   )
 
   const activeTargetKey =
-    activeBreak !== null
-      ? `break-${activeBreak}`
+    activeMarker !== null
+      ? `marker-${activeMarker}`
       : activeSegmentIndex >= 0
         ? `seg-${activeSegmentIndex}`
         : null
@@ -545,28 +563,25 @@ export function KaraokeView({
   const showPinyin = document.showPinyin
   const pinyinAbove = document.pinyinPosition === 'top'
 
-  // lines before this one have been sung
-  const pastBefore =
-    activeBreak !== null ? activeBreak + 1 : Math.max(0, activeSegmentIndex)
-  const started = activeSegmentIndex >= 0 || activeBreak !== null
+  const started = activeSegmentIndex >= 0 || activeMarker !== null
+  const markerAfter = new Set(markers.map((m) => m.at))
 
-  const renderBreak = (after: number) => {
-    const startMs = breakStarts.get(after)
-    if (startMs === undefined) return null
-    const isActive = activeBreak === after
-    return (
+  const renderMarker = (index: number) => {
+    const marker = markers[index]
+    const isActive = activeMarker === index
+    const outOfOrder = !isMarkerInOrder(segments ?? [], marker)
+    const icon = (
       <button
-        key={`break-${after}`}
-        ref={(el) => registerTarget(`break-${after}`, el)}
+        ref={(el) => registerTarget(`marker-${index}`, el)}
         type="button"
-        data-karaoke-break={after}
+        data-karaoke-marker={marker.at}
         data-karaoke-active={isActive ? '' : undefined}
         aria-label="Instrumental break"
         aria-current={isActive ? 'true' : undefined}
         onClick={() => {
           const karaoke = useKaraokeStore.getState()
           karaoke.setAutoFollow(true)
-          karaoke.requestSeek(segmentSeekMs(startMs, syncOffsetMs))
+          karaoke.requestSeek(segmentSeekMs(marker.startMs, syncOffsetMs))
         }}
         className={cn(
           'flex items-center justify-center rounded-full px-4 py-1.5 transition-all duration-300 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]',
@@ -583,7 +598,41 @@ export function KaraokeView({
         />
       </button>
     )
+    const key = `marker-${marker.at}-${index}`
+    if (!timingEdit) return <Fragment key={key}>{icon}</Fragment>
+    return (
+      <div
+        key={key}
+        className="group/timing relative flex flex-col items-center pb-5"
+      >
+        {icon}
+        <TimingPill
+          attrs={{ 'data-karaoke-marker-timing': marker.at }}
+          startMs={marker.startMs}
+          isActive={isActive}
+          outOfOrder={outOfOrder}
+          syncOffsetMs={syncOffsetMs}
+          onSetStart={(ms) => retimeMusicMarker(index, ms)}
+        >
+          <button
+            type="button"
+            aria-label="Remove music marker"
+            title="Remove music marker"
+            className={cn(
+              pillButtonClass,
+              'text-muted-foreground hover:bg-destructive/10 hover:text-destructive',
+            )}
+            onClick={() => removeMusicMarker(index)}
+          >
+            <Trash2Icon className="size-3" />
+          </button>
+        </TimingPill>
+      </div>
+    )
   }
+
+  // the next marker to place while the lines render, in text order
+  let nextMarker = 0
 
   return (
     <div
@@ -609,9 +658,13 @@ export function KaraokeView({
               const isTimed = block.segmentIndex >= 0
               const isActive =
                 isTimed &&
-                activeBreak === null &&
+                activeMarker === null &&
                 block.segmentIndex === activeSegmentIndex
-              const isPast = isTimed && block.segmentIndex < pastBefore
+              const isPast =
+                isTimed &&
+                (block.segmentIndex < activeSegmentIndex ||
+                  (activeMarker !== null &&
+                    block.segmentIndex === activeSegmentIndex))
 
               const blockClassName = cn(
                 'group relative w-full rounded-2xl px-4 py-3 text-center transition-all duration-300 ease-out sm:px-6 sm:py-3.5',
@@ -718,31 +771,59 @@ export function KaraokeView({
                   className="group/timing relative flex w-full flex-col pb-3"
                 >
                   {lyric}
-                  <LineTimingControls
-                    block={block}
-                    syncOffsetMs={syncOffsetMs}
+                  <TimingPill
+                    attrs={{ 'data-karaoke-timing': block.charStart }}
+                    startMs={block.startMs}
+                    emptyLabel={
+                      block.segmentIndex >= 0
+                        ? 'Plays with the line above'
+                        : 'Untimed'
+                    }
                     isActive={isActive}
                     outOfOrder={
                       block.startsSegment && outOfOrder.has(block.segmentIndex)
                     }
-                  />
+                    syncOffsetMs={syncOffsetMs}
+                    onSetStart={(ms) =>
+                      retimeLine(block.charStart, block.charEnd, ms)
+                    }
+                  >
+                    {pillSeparator}
+                    <button
+                      type="button"
+                      aria-label="Add music marker after this line"
+                      title="Add music marker after this line"
+                      disabled={markerAfter.has(block.charEnd)}
+                      className={cn(
+                        pillButtonClass,
+                        'hover:bg-muted disabled:opacity-40',
+                      )}
+                      onClick={() => addMusicMarker(block.charEnd)}
+                    >
+                      <PlusIcon className="size-3" />
+                      <MusicIcon className="size-3" />
+                    </button>
+                  </TimingPill>
                 </div>
               ) : (
                 lyric
               )
 
-              // Breaks go before the first line, and after the last text line
-              // of the line they follow
-              const next = blocks[blockIdx + 1]
-              return [
-                block.startsSegment && block.segmentIndex === 0
-                  ? renderBreak(-1)
-                  : null,
-                row,
-                isTimed && next?.segmentIndex !== block.segmentIndex
-                  ? renderBreak(block.segmentIndex)
-                  : null,
-              ]
+              // Markers go before the first line starting at or after them
+              const rows: Array<ReactNode> = []
+              while (
+                nextMarker < markers.length &&
+                markers[nextMarker].at <= block.charStart
+              ) {
+                rows.push(renderMarker(nextMarker++))
+              }
+              rows.push(row)
+              if (blockIdx === blocks.length - 1) {
+                while (nextMarker < markers.length) {
+                  rows.push(renderMarker(nextMarker++))
+                }
+              }
+              return rows
             })
           )}
         </div>

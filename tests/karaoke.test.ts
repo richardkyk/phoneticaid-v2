@@ -24,9 +24,13 @@ import {
   clampSyncOffsetMs,
   createPlaybackClock,
   createPlaybackClockForSeek,
-  findActiveBreak,
+  autoMusicMarkers,
+  defaultMarkerStartMs,
+  findActiveMarker,
+  isMarkerInOrder,
+  musicMarkers,
+  shiftMarkersForEdit,
   findActiveSegmentIndex,
-  karaokeBreaks,
   findSegmentIndexAtChar,
   orderedSegmentIndices,
   outOfOrderSegments,
@@ -143,21 +147,64 @@ describe('karaoke breaks', () => {
   it('finds the intro and gaps past 1.5x the typical spacing', () => {
     expect(typicalLineMs(segments)).toBe(3000)
     expect(segmentEndMs(segments, 2)).toBe(15500)
-    expect(karaokeBreaks(segments)).toEqual([
-      { after: -1, startMs: 0, endMs: 5000 },
-      { after: 2, startMs: 15500, endMs: 20000 },
+    expect(autoMusicMarkers(segments)).toEqual([
+      { at: 0, startMs: 0 },
+      { at: 14, startMs: 15500 },
     ])
   })
 
-  it('reports the break playing, else null', () => {
-    expect(findActiveBreak(segments, 0)).toBe(-1)
-    expect(findActiveBreak(segments, 4999)).toBe(-1)
-    expect(findActiveBreak(segments, 5000)).toBe(null)
-    expect(findActiveBreak(segments, 15499)).toBe(null)
-    expect(findActiveBreak(segments, 15500)).toBe(2)
-    expect(findActiveBreak(segments, 19999)).toBe(2)
-    expect(findActiveBreak(segments, 20000)).toBe(null)
-    expect(findActiveBreak(segments, 60000)).toBe(null)
+  it('reports the marker playing, else null', () => {
+    const markers = autoMusicMarkers(segments)
+    const at = (ms: number) => findActiveMarker(segments, markers, ms)
+    expect(at(0)).toBe(0)
+    expect(at(4999)).toBe(0)
+    expect(at(5000)).toBe(null)
+    expect(at(15499)).toBe(null)
+    expect(at(15500)).toBe(1)
+    expect(at(19999)).toBe(1)
+    expect(at(20000)).toBe(null)
+    expect(at(60000)).toBe(null)
+  })
+
+  it('uses hand-edited markers in place of the found ones', () => {
+    const source = { ...youtubeSource(segments), markers: [] }
+    expect(musicMarkers(source)).toEqual([])
+    expect(musicMarkers(youtubeSource(segments))).toHaveLength(2)
+  })
+
+  it('skips a marker timed outside the lines around it', () => {
+    // after line 1 (8000) but timed after line 2 starts (11000)
+    const markers = [{ at: 9, startMs: 12000 }]
+    expect(isMarkerInOrder(segments, markers[0])).toBe(false)
+    expect(findActiveMarker(segments, markers, 12500)).toBe(null)
+    expect(isMarkerInOrder(segments, { at: 9, startMs: 10000 })).toBe(true)
+    expect(findActiveMarker(segments, [{ at: 9, startMs: 10000 }], 10500)).toBe(
+      0,
+    )
+  })
+
+  it('starts a new marker when the line runs out, or halfway with no gap', () => {
+    expect(defaultMarkerStartMs(segments, 14)).toBe(15500)
+    expect(defaultMarkerStartMs(segments, 4)).toBe(6500)
+    expect(defaultMarkerStartMs(segments, 0)).toBe(0)
+    // after the last line: when it runs out
+    expect(defaultMarkerStartMs(segments, 24)).toBe(27500)
+  })
+
+  it('keeps markers after their line through text edits', () => {
+    const markers = [
+      { at: 0, startMs: 0 },
+      { at: 9, startMs: 10000 },
+    ]
+    // typing at the end of the line moves the marker with it
+    expect(shiftMarkersForEdit(markers, 9, 0, 2)).toEqual([
+      { at: 0, startMs: 0 },
+      { at: 11, startMs: 10000 },
+    ])
+    // typing before the first line keeps the intro marker first
+    expect(shiftMarkersForEdit(markers, 0, 0, 3)[0].at).toBe(0)
+    // deleting text before it pulls it back
+    expect(shiftMarkersForEdit(markers, 2, 3, 0)[1].at).toBe(6)
   })
 
   it('skips gaps shorter than the minimum and a short intro', () => {
@@ -168,7 +215,7 @@ describe('karaoke breaks', () => {
       { startMs: 14000, endMs: 0, charStart: 15, charEnd: 19 },
     ]
     // line 2 holds to 11500, 2.5s short of line 3
-    expect(karaokeBreaks(tight)).toEqual([])
+    expect(autoMusicMarkers(tight)).toEqual([])
   })
 })
 
@@ -706,7 +753,7 @@ describe('buildKaraokeBlocks and KaraokeView', () => {
     const host = document.createElement('div')
     document.body.appendChild(host)
     const root = createRoot(host)
-    const render = (activeBreak: number | null) =>
+    const render = (activeMarker: number | null) =>
       act(() => {
         root.render(
           createElement(KaraokeView, {
@@ -715,15 +762,15 @@ describe('buildKaraokeBlocks and KaraokeView', () => {
             analysis: getAnalysis(project.pt, undefined),
             display: null,
             activeSegmentIndex: 2,
-            activeBreak,
+            activeMarker,
           }),
         )
       })
 
     render(null)
-    const breaks = host.querySelectorAll<HTMLElement>('[data-karaoke-break]')
+    const breaks = host.querySelectorAll<HTMLElement>('[data-karaoke-marker]')
     // only the gap after line 2 is long enough; the 1s intro is not
-    expect([...breaks].map((b) => b.dataset.karaokeBreak)).toEqual(['2'])
+    expect([...breaks].map((b) => b.dataset.karaokeMarker)).toEqual(['11'])
     const lineAfter = (b: Element) =>
       b.nextElementSibling?.getAttribute('data-karaoke-block')
     expect(lineAfter(breaks[0])).toBe('3')
@@ -733,7 +780,7 @@ describe('buildKaraokeBlocks and KaraokeView', () => {
         .hasAttribute('data-karaoke-active'),
     ).toBe(true)
 
-    render(2)
+    render(0)
     expect(breaks[0].hasAttribute('data-karaoke-active')).toBe(true)
     expect(
       host.querySelector('[data-karaoke-block][data-karaoke-active]'),
@@ -2236,6 +2283,92 @@ describe('out-of-order line times', () => {
 describe('KaraokeView timing edit', () => {
   afterEach(() => {
     useKaraokeStore.getState().exit()
+  })
+
+  it('adds, retimes and removes music markers, undoably', () => {
+    // a 10s intro and a long gap after line 1 are found from the timing
+    const text = '一二三\n四五六\n七八九\n十十十'
+    const segments: Array<TranscriptSegment> = [
+      { startMs: 10000, endMs: 0, charStart: 0, charEnd: 3 },
+      { startMs: 13000, endMs: 0, charStart: 4, charEnd: 7 },
+      { startMs: 30000, endMs: 0, charStart: 8, charEnd: 11 },
+      { startMs: 33000, endMs: 0, charStart: 12, charEnd: 15 },
+    ]
+    const project: Project = {
+      ...makeProject('p-markers', youtubeSource(segments)),
+      pt: createPieceTable(text),
+    }
+    useHistoryStore.setState({ past: [], future: [], inactive: {} })
+    useProjectsStore.setState({ projects: [project], activeId: 'p-markers' })
+    useKaraokeStore.getState().enter('p-markers')
+    useKaraokeStore.getState().setAutoFollow(false)
+    act(() => useKaraokeStore.getState().toggleTimingEdit())
+
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    const render = () =>
+      act(() => {
+        root.render(
+          createElement(KaraokeView, {
+            project: useProjectsStore.getState().getActiveProject(),
+            document: useDocumentStore.getState(),
+            analysis: getAnalysis(project.pt, undefined),
+            display: null,
+            activeSegmentIndex: -1,
+          }),
+        )
+      })
+    const saved = () =>
+      useProjectsStore.getState().getActiveProject().source!.markers
+    const shown = () =>
+      Array.from(
+        host.querySelectorAll<HTMLElement>('[data-karaoke-marker]'),
+      ).map((el) => Number(el.dataset.karaokeMarker))
+    const click = (selector: string) => {
+      act(() => host.querySelector<HTMLButtonElement>(selector)!.click())
+      render()
+    }
+
+    render()
+    expect(shown()).toEqual([0, 7])
+    expect(saved()).toBeUndefined()
+    // a marker already follows line 1, so it can't get another
+    expect(
+      host.querySelector<HTMLButtonElement>(
+        '[data-karaoke-timing="4"] button[aria-label="Add music marker after this line"]',
+      )!.disabled,
+    ).toBe(true)
+
+    // adding one after line 2 keeps the found ones; it starts halfway to
+    // line 3 since there is no gap
+    click(
+      '[data-karaoke-timing="8"] button[aria-label="Add music marker after this line"]',
+    )
+    expect(saved()).toEqual([
+      { at: 0, startMs: 0 },
+      { at: 7, startMs: 17500 },
+      { at: 11, startMs: 31500 },
+    ])
+    expect(shown()).toEqual([0, 7, 11])
+
+    click('[data-karaoke-marker-timing="11"] button[aria-label="Start later"]')
+    expect(saved()![2].startMs).toBe(31600)
+
+    click(
+      '[data-karaoke-marker-timing="0"] button[aria-label="Remove music marker"]',
+    )
+    expect(shown()).toEqual([7, 11])
+
+    act(() => useHistoryStore.getState().undo())
+    act(() => useHistoryStore.getState().undo())
+    act(() => useHistoryStore.getState().undo())
+    render()
+    expect(saved()).toBeUndefined()
+    expect(shown()).toEqual([0, 7])
+
+    act(() => root.unmount())
+    host.remove()
   })
 
   it('nudges and sets line starts from the current time, undoably', () => {

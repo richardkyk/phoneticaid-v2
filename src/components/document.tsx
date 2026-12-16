@@ -3,9 +3,10 @@ import { charRect } from '@/lib/geometry'
 import {
   canUseKaraoke,
   clampSyncOffsetMs,
-  findActiveBreak,
+  findActiveMarker,
   findActiveSegmentIndex,
   karaokeHighlightTimeMs,
+  musicMarkers,
 } from '@/lib/karaoke'
 import type { DocumentStore } from '@/lib/stores/document-store'
 import { useDocumentStore } from '@/lib/stores/document-store'
@@ -51,10 +52,12 @@ export const Document = () => {
         )
       : -1,
   )
-  const activeBreak = useKaraokeStore((state) =>
+  const markers = musicMarkers(project.source)
+  const activeMarker = useKaraokeStore((state) =>
     karaokeActive && segments?.length
-      ? findActiveBreak(
+      ? findActiveMarker(
           segments,
+          markers,
           karaokeHighlightTimeMs(state.currentMs, syncOffsetMs),
         )
       : null,
@@ -97,7 +100,7 @@ export const Document = () => {
             analysis={analysis}
             display={display}
             activeSegmentIndex={activeSegmentIndex}
-            activeBreak={activeBreak}
+            activeMarker={activeMarker}
           />
         </div>
         <KaraokePlayer

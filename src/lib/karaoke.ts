@@ -1,6 +1,10 @@
 import type { Cell } from './layout'
 import { MAX_SYNC_OFFSET_MS } from './transcribe/types'
-import type { ProjectSource, TranscriptSegment } from './transcribe/types'
+import type {
+  MusicMarker,
+  ProjectSource,
+  TranscriptSegment,
+} from './transcribe/types'
 
 export const KARAOKE_PLAYBACK_RATES = [0.5, 0.75, 1, 1.25] as const
 export type KaraokePlaybackRate = (typeof KARAOKE_PLAYBACK_RATES)[number]
@@ -61,7 +65,7 @@ const DEFAULT_LINE_MS = 4000
 // A line counts as sung for at most this multiple of the song's typical
 // spacing. Time past that before the next line is an instrumental break.
 const LINE_HOLD_FACTOR = 1.5
-// Breaks shorter than this aren't shown
+// Gaps shorter than this get no marker of their own
 export const KARAOKE_BREAK_MIN_MS = 3000
 
 export function canUseKaraoke(
@@ -181,53 +185,115 @@ export function findActiveSegmentIndex(
   return candidate
 }
 
-// An instrumental break: the time between a line running out and the next
-// line starting, when it is long enough to show. `after` is the line it
-// follows, -1 for the intro.
-export interface KaraokeBreak {
-  after: number
-  startMs: number
-  endMs: number
-}
-
-const breaksCache = new WeakMap<
+const autoMarkersCache = new WeakMap<
   ReadonlyArray<TranscriptSegment>,
-  Array<KaraokeBreak>
+  Array<MusicMarker>
 >()
 
-export function karaokeBreaks(
+// Markers found from the timing: the intro, and wherever a line runs out
+// well before the next one starts. Used until markers are edited by hand.
+export function autoMusicMarkers(
   segments: ReadonlyArray<TranscriptSegment>,
-): Array<KaraokeBreak> {
-  const cached = breaksCache.get(segments)
+): Array<MusicMarker> {
+  const cached = autoMarkersCache.get(segments)
   if (cached) return cached
-  const breaks: Array<KaraokeBreak> = []
+  const markers: Array<MusicMarker> = []
   const order = orderedSegmentIndices(segments)
   if (order.length && segments[order[0]].startMs >= KARAOKE_BREAK_MIN_MS) {
-    breaks.push({ after: -1, startMs: 0, endMs: segments[order[0]].startMs })
+    markers.push({ at: 0, startMs: 0 })
   }
   for (let k = 0; k + 1 < order.length; k++) {
-    const startMs = segmentEndMs(segments, order[k])
-    const endMs = segments[order[k + 1]].startMs
-    if (endMs - startMs >= KARAOKE_BREAK_MIN_MS) {
-      breaks.push({ after: order[k], startMs, endMs })
+    const startMs = Math.round(segmentEndMs(segments, order[k]))
+    if (segments[order[k + 1]].startMs - startMs >= KARAOKE_BREAK_MIN_MS) {
+      markers.push({ at: segments[order[k]].charEnd, startMs })
     }
   }
-  breaksCache.set(segments, breaks)
-  return breaks
+  autoMarkersCache.set(segments, markers)
+  return markers
 }
 
-// The break playing at `currentMs`, as the line it follows (-1 for the
-// intro), or null when a line is playing.
-export function findActiveBreak(
+// The markers to show, in text order
+export function musicMarkers(source?: ProjectSource): Array<MusicMarker> {
+  return source?.markers ?? autoMusicMarkers(source?.segments ?? [])
+}
+
+export const compareMarkers = (a: MusicMarker, b: MusicMarker) =>
+  a.at - b.at || a.startMs - b.startMs
+
+// The lines around text offset `at`: the last starting before it and the
+// first starting at or after it (-1 when there is none)
+function linesAround(
   segments: ReadonlyArray<TranscriptSegment>,
+  at: number,
+): { prev: number; next: number } {
+  const next = segments.findIndex((seg) => seg.charStart >= at)
+  return { prev: (next === -1 ? segments.length : next) - 1, next }
+}
+
+// A marker timed outside the lines around it is skipped until fixed
+export function isMarkerInOrder(
+  segments: ReadonlyArray<TranscriptSegment>,
+  marker: MusicMarker,
+): boolean {
+  const { prev, next } = linesAround(segments, marker.at)
+  return (
+    (prev < 0 || segments[prev].startMs < marker.startMs) &&
+    (next < 0 || marker.startMs < segments[next].startMs)
+  )
+}
+
+// Where a new marker after text offset `at` starts: when the line before it
+// runs out, or halfway to the next line when there is no gap
+export function defaultMarkerStartMs(
+  segments: ReadonlyArray<TranscriptSegment>,
+  at: number,
+): number {
+  const { prev, next } = linesAround(segments, at)
+  if (prev < 0) return 0
+  const endMs = segmentEndMs(segments, prev)
+  if (next >= 0 && endMs >= segments[next].startMs) {
+    return Math.round((segments[prev].startMs + segments[next].startMs) / 2)
+  }
+  return Math.round(endMs)
+}
+
+// The marker playing at `currentMs`, as its index in `markers`, or null when
+// a line is playing: a marker plays from its start until the next line does
+export function findActiveMarker(
+  segments: ReadonlyArray<TranscriptSegment>,
+  markers: ReadonlyArray<MusicMarker>,
   currentMs: number,
 ): number | null {
-  if (!Number.isFinite(currentMs)) return null
-  for (const brk of karaokeBreaks(segments)) {
-    if (currentMs < brk.startMs) return null
-    if (currentMs < brk.endMs) return brk.after
-  }
-  return null
+  if (!Number.isFinite(currentMs) || currentMs < 0) return null
+  const line = findActiveSegmentIndex(segments, currentMs)
+  const lineStartMs = line >= 0 ? segments[line].startMs : -1
+  let active: number | null = null
+  markers.forEach((marker, i) => {
+    if (
+      marker.startMs > lineStartMs &&
+      marker.startMs <= currentMs &&
+      (active === null || marker.startMs >= markers[active].startMs) &&
+      isMarkerInOrder(segments, marker)
+    ) {
+      active = i
+    }
+  })
+  return active
+}
+
+// Markers stay after their line as text is typed or deleted around them
+export function shiftMarkersForEdit(
+  markers: ReadonlyArray<MusicMarker>,
+  at: number,
+  deleted: number,
+  inserted: number,
+): Array<MusicMarker> {
+  const editEnd = at + deleted
+  return markers.map((marker) => {
+    const p = marker.at
+    if (p === 0 || p < at) return marker
+    return { ...marker, at: p >= editEnd ? p - deleted + inserted : at }
+  })
 }
 
 export function findSegmentIndexAtChar(
