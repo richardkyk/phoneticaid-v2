@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import type { CSSProperties } from 'react'
 import { Check, Loader } from 'lucide-react'
 import { useCameraStore } from '@/lib/stores/camera-store'
 import {
@@ -20,9 +21,10 @@ import {
 } from '@/lib/dictionary'
 import type { TextAnalysis } from '@/lib/words'
 import { toDisplayScript } from '@/lib/script'
+import type { Script } from '@/lib/script'
 import { cn } from '@/lib/utils'
 
-const WIDTH = 220
+export const READING_PICKER_WIDTH = 220
 
 interface ReadingPickerProps {
   document: DocumentStore
@@ -35,16 +37,43 @@ interface ReadingPickerProps {
 export function ReadingPicker(props: ReadingPickerProps) {
   const index = useReadingsStore((state) => state.picking)
   if (index === null) return null
-  return <OpenReadingPicker {...props} index={index} />
+  return <EditorReadingPicker {...props} index={index} />
 }
 
-interface OpenReadingPickerProps extends ReadingPickerProps {
+interface EditorReadingPickerProps extends ReadingPickerProps {
   index: number
 }
 // only mounted while picking, so panning doesn't re-render it while it's closed
-function OpenReadingPicker(props: OpenReadingPickerProps) {
+function EditorReadingPicker(props: EditorReadingPickerProps) {
   const { document, layout, analysis, index } = props
   const camera = useCameraStore()
+  const style = popoverStyle(
+    document,
+    layout,
+    camera,
+    index,
+    READING_PICKER_WIDTH,
+  )
+  return (
+    <ReadingPopover
+      index={index}
+      analysis={analysis}
+      script={document.script}
+      style={style}
+    />
+  )
+}
+
+interface ReadingPopoverProps {
+  index: number
+  analysis: TextAnalysis
+  script: Script
+  // its place in the positioned box around it, null while out of view
+  style: CSSProperties | null
+}
+// The readings to pick from, closed by picking one or pressing elsewhere
+export function ReadingPopover(props: ReadingPopoverProps) {
+  const { index, analysis, script, style } = props
   // re-rendered when a reading is picked
   useProjectsStore((state) => state.getActiveProject().pickedReadings)
   // characters with pinyin are all in words
@@ -63,13 +92,19 @@ function OpenReadingPicker(props: OpenReadingPickerProps) {
     const close = () => useReadingsStore.getState().setPicking(null)
     const handlePointerDown = (e: PointerEvent) => {
       if (ref.current?.contains(e.target as Node)) return
-      close()
       // clicking the same pinyin again only closes it, rather than the
       // editor opening it again
       const pinyin = (e.target as HTMLElement).closest<HTMLElement>(
         '[data-pinyin]',
       )
       if (pinyin?.dataset.index === String(index)) e.stopPropagation()
+      // karaoke's pinyin closes it on its click instead, which a pointerdown
+      // starting a scroll never gets to
+      const karaokePinyin = (e.target as HTMLElement).closest<HTMLElement>(
+        '[data-karaoke-pinyin]',
+      )
+      if (karaokePinyin?.dataset.karaokePinyin === String(index)) return
+      close()
     }
     const handleKeyDown = (e: KeyboardEvent) => {
       if (!['Alt', 'Shift', 'Control', 'Meta'].includes(e.key)) close()
@@ -83,9 +118,7 @@ function OpenReadingPicker(props: OpenReadingPickerProps) {
     }
   }, [index])
 
-  if (!char) return null
-  const style = popoverStyle(document, layout, camera, index, WIDTH)
-  if (!style) return null
+  if (!char || !style) return null
 
   const pinyin = analysis.pinyin[index]
   const readings = dictionary ? lookUp(dictionary, form, pinyin) : []
@@ -116,7 +149,7 @@ function OpenReadingPicker(props: OpenReadingPickerProps) {
       onMouseDown={(e) => e.preventDefault()}
     >
       <div className="px-2 pt-1 pb-1.5 font-chinese text-base">
-        {toDisplayScript(char, document.script)}
+        {toDisplayScript(char, script)}
       </div>
       {!dictionary && <Loader className="m-2 size-4 animate-spin" />}
       {dictionary &&

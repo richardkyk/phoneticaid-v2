@@ -72,7 +72,9 @@ declare global {
   }
 }
 
+const YT_ENDED = 0
 const YT_PLAYING = 1
+const YT_BUFFERING = 3
 const YOUTUBE_API_SRC = 'https://www.youtube.com/iframe_api'
 
 function readPlayerTimeMs(player: YTPlayer | null): number | null {
@@ -196,6 +198,8 @@ export function KaraokePlayer({
 
     let cancelled = false
     let player: YTPlayer | null = null
+    // the last state other than buffering, to tell starting from resuming
+    let settledState: number | null = null
     playerReadyRef.current = false
     playerRef.current = null
     clockRef.current = null
@@ -240,6 +244,12 @@ export function KaraokePlayer({
             onStateChange: (event) => {
               if (cancelled) return
               const store = useKaraokeStore.getState()
+              if (event.data !== YT_BUFFERING) {
+                if (event.data === YT_PLAYING && settledState !== YT_PLAYING) {
+                  store.notePlayStart()
+                }
+                settledState = event.data
+              }
               const nextCurrentMs = readPlayerTimeMs(event.target)
               const nextDurationMs = readPlayerDurationMs(event.target)
 
@@ -276,6 +286,7 @@ export function KaraokePlayer({
 
               store.setPlaybackState({
                 playing: event.data === YT_PLAYING,
+                ended: event.data === YT_ENDED,
                 ...(nextCurrentMs !== null && !isStaleSeekSample
                   ? { currentMs: nextCurrentMs }
                   : {}),

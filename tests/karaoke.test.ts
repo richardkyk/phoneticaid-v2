@@ -36,7 +36,6 @@ import {
   outOfOrderSegments,
   formatPlaybackTime,
   formatSyncOffset,
-  isPlaybackEnded,
   karaokeHighlightTimeMs,
   nextPlaybackRate,
   reanchorPlaybackClock,
@@ -57,7 +56,6 @@ import {
   useDocumentStore,
 } from '@/lib/stores/document-store'
 import { useHistoryStore } from '@/lib/stores/history-store'
-import { useCursorStore } from '@/lib/stores/cursor-store'
 import { useKaraokeStore } from '@/lib/stores/karaoke-store'
 import { useReadingsStore } from '@/lib/stores/readings-store'
 import { useProjectsStore } from '@/lib/stores/projects-store'
@@ -1142,11 +1140,16 @@ describe('buildKaraokeBlocks and KaraokeView', () => {
       scrollWindowTo(480)
       expect(useUiStore.getState().mobileChromeHidden).toBe(true)
 
-      // Starting playback hides it without any scrolling
+      // Pressing play hides it without any scrolling, but playback picking
+      // up again after buffering doesn't
       scrollWindowTo(400)
       expect(useUiStore.getState().mobileChromeHidden).toBe(false)
       act(() => {
         useKaraokeStore.getState().setPlaybackState({ playing: true })
+      })
+      expect(useUiStore.getState().mobileChromeHidden).toBe(false)
+      act(() => {
+        useKaraokeStore.getState().notePlayStart()
       })
       expect(useUiStore.getState().mobileChromeHidden).toBe(true)
       act(() => {
@@ -1434,17 +1437,6 @@ describe('buildKaraokeBlocks and KaraokeView', () => {
       act(() => root.unmount())
       host.remove()
     }
-  })
-})
-
-describe('isPlaybackEnded', () => {
-  it('counts a stopped player at the end as finished', () => {
-    expect(isPlaybackEnded(251000, 251000, false)).toBe(true)
-    expect(isPlaybackEnded(250700, 251000, false)).toBe(true)
-    // still playing, paused earlier, or no duration yet
-    expect(isPlaybackEnded(251000, 251000, true)).toBe(false)
-    expect(isPlaybackEnded(200000, 251000, false)).toBe(false)
-    expect(isPlaybackEnded(0, 0, false)).toBe(false)
   })
 })
 
@@ -1940,6 +1932,55 @@ describe('KaraokePlayer and Document sync integration', () => {
     }
   })
 
+  it('marks the song ended when the video ends, until it seeks', async () => {
+    const yt = installMockYT(0, 60)
+    const project = makeProject(
+      'p-ended',
+      youtubeSource([{ startMs: 1000, endMs: 0, charStart: 0, charEnd: 4 }]),
+    )
+    useProjectsStore.setState({ projects: [project], activeId: project.id })
+    useKaraokeStore.getState().enter(project.id)
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    try {
+      await act(async () => {
+        root.render(
+          createElement(KaraokePlayer, { project, activeSegmentIndex: 0 }),
+        )
+        await Promise.resolve()
+      })
+      act(() => yt.emitReady())
+      // starting counts once, through buffering; picking up again after
+      // buffering mid-song doesn't
+      const starts = useKaraokeStore.getState().playStartSeq
+      act(() => {
+        yt.emitState(-1)
+        yt.emitState(3)
+        yt.emitState(1)
+        yt.emitState(3)
+        yt.emitState(1)
+      })
+      expect(useKaraokeStore.getState().playStartSeq).toBe(starts + 1)
+      act(() => {
+        yt.emitState(2)
+        yt.emitState(1)
+      })
+      expect(useKaraokeStore.getState().playStartSeq).toBe(starts + 2)
+      // paused near the end isn't ended
+      yt.setTimeSec(59.8)
+      act(() => yt.emitState(2))
+      expect(useKaraokeStore.getState().ended).toBe(false)
+      act(() => yt.emitState(0))
+      expect(useKaraokeStore.getState().ended).toBe(true)
+      act(() => useKaraokeStore.getState().requestSeek(1000))
+      expect(useKaraokeStore.getState().ended).toBe(false)
+    } finally {
+      act(() => root.unmount())
+      host.remove()
+    }
+  })
+
   it('highlights segments 150ms early in Document and shifts highlight timing with syncOffsetMs', async () => {
     installMockYT(0, 60)
     const segments: Array<TranscriptSegment> = [
@@ -2311,25 +2352,19 @@ describe('KaraokeView timing edit', () => {
     useKaraokeStore.getState().exit()
   })
 
-  it('opens a character in the editor from its pinyin, then comes back to its line', () => {
+  it('picks a reading in place, keeping the edited row while the song plays on', () => {
     const text = '你好\n世界'
     const segments: Array<TranscriptSegment> = [
       { startMs: 1000, endMs: 0, charStart: 0, charEnd: 2 },
       { startMs: 4000, endMs: 0, charStart: 3, charEnd: 5 },
     ]
     const project: Project = {
-      ...makeProject('p-jump', youtubeSource(segments)),
+      ...makeProject('p-pick', youtubeSource(segments)),
       pt: createPieceTable(text),
     }
-    useProjectsStore.setState({ projects: [project], activeId: 'p-jump' })
-    useKaraokeStore.getState().enter('p-jump')
+    useProjectsStore.setState({ projects: [project], activeId: 'p-pick' })
+    useKaraokeStore.getState().enter('p-pick')
     act(() => useKaraokeStore.getState().toggleTimingEdit())
-    const raf = vi
-      .spyOn(window, 'requestAnimationFrame')
-      .mockImplementation((cb) => {
-        cb(0)
-        return 0
-      })
     const lexicon = parseLexicon('你好\tnǐ hǎo\t1\n世界\tshì jiè\t1\n')
     const doc = {
       ...useDocumentStore.getState(),
@@ -2340,7 +2375,7 @@ describe('KaraokeView timing edit', () => {
     const host = document.createElement('div')
     document.body.appendChild(host)
     const root = createRoot(host)
-    const render = () =>
+    const render = (activeSegmentIndex: number) =>
       act(() => {
         root.render(
           createElement(KaraokeView, {
@@ -2348,55 +2383,80 @@ describe('KaraokeView timing edit', () => {
             document: doc,
             analysis: getAnalysis(project.pt, lexicon),
             display: null,
-            activeSegmentIndex: -1,
+            activeSegmentIndex,
           }),
         )
       })
+    const pinyin = (index: number) =>
+      host.querySelector<HTMLElement>(`[data-karaoke-pinyin="${index}"]`)!
+    // shown on touch screens (jsdom has no hover)
+    const shownOnTouch = (line: number) =>
+      host
+        .querySelectorAll('[data-karaoke-timing]')
+        [line].className.includes('[@media(hover:none)]:opacity-100')
+    const pinned = (line: number) =>
+      / opacity-100/.test(
+        host.querySelectorAll('[data-karaoke-timing]')[line].className,
+      )
 
     try {
-      render()
-      const pinyin = host.querySelector<HTMLElement>(
-        '[data-karaoke-pinyin="4"]',
-      )!
-      expect(pinyin.textContent).toBe('jiè')
-      const seeks = useKaraokeStore.getState().seekRequest
-      act(() => pinyin.click())
+      render(0)
+      // only the playing row's pinyin opens the picker; another row's tap
+      // still plays that line
+      act(() => pinyin(3).click())
+      expect(useReadingsStore.getState().picking).toBeNull()
+      expect(useKaraokeStore.getState().seekRequest?.ms).toBe(4000)
 
-      // left karaoke without seeking, with the character picked in the editor
-      expect(useKaraokeStore.getState().active).toBe(false)
-      expect(useKaraokeStore.getState().seekRequest).toBe(seeks)
-      expect(useCursorStore.getState().getSelection()).toMatchObject({
-        start: { index: 4 },
-        end: { index: 5 },
-      })
-      expect(useReadingsStore.getState().picking).toBe(4)
-      act(() => root.unmount())
+      expect(useKaraokeStore.getState().autoFollow).toBe(true)
+      act(() => pinyin(1).click())
+      expect(useReadingsStore.getState().picking).toBe(1)
+      // still in karaoke, with the picker under the pinyin
+      expect(useKaraokeStore.getState().active).toBe(true)
+      expect(host.textContent).toContain('好')
+      // editing the row stops following, and keeps its pill when the next
+      // line starts
+      expect(useKaraokeStore.getState().autoFollow).toBe(false)
+      render(1)
+      expect(pinned(0)).toBe(true)
+      expect(shownOnTouch(1)).toBe(false)
 
-      // entering again reopens timing edit at the cursor's line
-      useKaraokeStore.getState().enter('p-jump')
-      expect(useKaraokeStore.getState().timingEdit).toBe(true)
-      const again = createRoot(host)
+      // tapping the same pinyin again closes it
       act(() => {
-        again.render(
-          createElement(KaraokeView, {
-            project,
-            document: doc,
-            analysis: getAnalysis(project.pt, lexicon),
-            display: null,
-            activeSegmentIndex: -1,
-          }),
+        pinyin(1).dispatchEvent(
+          new PointerEvent('pointerdown', { bubbles: true }),
+        )
+        pinyin(1).click()
+      })
+      expect(useReadingsStore.getState().picking).toBeNull()
+      act(() => pinyin(1).click())
+      expect(useReadingsStore.getState().picking).toBe(1)
+
+      // pressing elsewhere closes the picker
+      act(() => {
+        document.body.dispatchEvent(
+          new PointerEvent('pointerdown', { bubbles: true }),
         )
       })
-      expect(useKaraokeStore.getState().seekRequest?.ms).toBe(4000)
-      expect(useKaraokeStore.getState().resumeProjectId).toBeNull()
-      act(() => again.unmount())
+      expect(useReadingsStore.getState().picking).toBeNull()
 
-      // only once
-      useKaraokeStore.getState().exit()
-      useKaraokeStore.getState().enter('p-jump')
-      expect(useKaraokeStore.getState().timingEdit).toBe(false)
+      // following again lets the pill go with the song
+      act(() => useKaraokeStore.getState().setAutoFollow(true))
+      render(1)
+      expect(pinned(0)).toBe(false)
+      expect(shownOnTouch(1)).toBe(true)
+
+      // nudging a row keeps it too
+      act(() =>
+        host
+          .querySelectorAll('[data-karaoke-timing]')[1]
+          .querySelector<HTMLButtonElement>('button[aria-label="Start later"]')!
+          .click(),
+      )
+      expect(useKaraokeStore.getState().autoFollow).toBe(false)
+      render(0)
+      expect(pinned(1)).toBe(true)
     } finally {
-      raf.mockRestore()
+      act(() => root.unmount())
       useReadingsStore.getState().setPicking(null)
       host.remove()
     }

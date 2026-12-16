@@ -1,5 +1,13 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef } from 'react'
-import type { CSSProperties, ReactNode } from 'react'
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
+import type { CSSProperties, ReactNode, RefObject } from 'react'
 import {
   MinusIcon,
   MusicIcon,
@@ -16,7 +24,6 @@ import {
   MIN_KARAOKE_ZOOM,
   buildKaraokeBlocks,
   clampSyncOffsetMs,
-  findSegmentIndexAtChar,
   formatLineTime,
   formatSyncOffset,
   isMarkerInOrder,
@@ -31,7 +38,6 @@ import {
 } from '@/lib/mobile-chrome'
 import type { WindowScrollChromeState } from '@/lib/mobile-chrome'
 import { getText } from '@/lib/piece-table'
-import { useCursorStore } from '@/lib/stores/cursor-store'
 import type { DocumentStore } from '@/lib/stores/document-store'
 import {
   addMusicMarker,
@@ -48,6 +54,7 @@ import { useUiStore } from '@/lib/stores/ui-store'
 import { clamp, cn } from '@/lib/utils'
 import type { TextAnalysis } from '@/lib/words'
 import { useHiddenPinyin } from './reading-aids'
+import { READING_PICKER_WIDTH, ReadingPopover } from './reading-picker'
 
 const ZOOM_SPEED = 0.01
 const MAX_ZOOM_DELTA_PER_EVENT = 8
@@ -69,34 +76,42 @@ interface TimingPillProps {
   startMs: number | null
   // shown in place of the time when there is none
   emptyLabel?: string
-  isActive: boolean
+  // shown on touch screens, which have no hover
+  showOnTouch: boolean
+  // being edited, so it stays shown while the song plays on
+  pinned: boolean
   // the start falls outside the lines around it, so it is skipped
   outOfOrder: boolean
   syncOffsetMs: number
   onSetStart: (ms: number) => void
+  onNudge: () => void
   children?: ReactNode
 }
 
 // A pill docked on a line's or marker's bottom edge while editing timing. It
 // stays hidden until hovered or focused, since a start only makes sense to
-// change while listening; touch screens show it on the playing row. A row
-// timed out of order keeps it showing, in red, until fixed.
+// change while listening; touch screens show it on the playing row, or on
+// the row being edited. A row timed out of order keeps it showing, in red,
+// until fixed.
 // Times shown include the sync offset, as playback uses them; stored times
 // don't, so "now" removes it.
 function TimingPill({
   attrs,
   startMs,
   emptyLabel,
-  isActive,
+  showOnTouch,
+  pinned,
   outOfOrder,
   syncOffsetMs,
   onSetStart,
+  onNudge,
   children,
 }: TimingPillProps) {
   // Nudges replay from the new start, so you hear the change
   const nudge = (deltaMs: number) => {
     const ms = Math.max(0, startMs! + deltaMs)
     onSetStart(ms)
+    onNudge()
     const karaoke = useKaraokeStore.getState()
     karaoke.requestSeek(segmentSeekMs(ms, syncOffsetMs))
     if (!karaoke.playing) karaoke.requestPlayToggle()
@@ -112,9 +127,11 @@ function TimingPill({
         'group-hover/timing:pointer-events-auto group-hover/timing:opacity-100 group-focus-within/timing:pointer-events-auto group-focus-within/timing:opacity-100',
         outOfOrder
           ? 'pointer-events-auto border-destructive/50 opacity-100'
-          : isActive
-            ? 'border-[var(--brand)]/30 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100'
-            : 'border-border',
+          : pinned
+            ? 'pointer-events-auto border-[var(--brand)]/30 opacity-100'
+            : showOnTouch
+              ? 'border-[var(--brand)]/30 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100'
+              : 'border-border',
       )}
     >
       {startMs !== null ? (
@@ -242,19 +259,68 @@ function SyncOffsetBar({ syncOffsetMs }: { syncOffsetMs: number }) {
   )
 }
 
-// Leaves karaoke to change a character or its reading in the editor, with
-// the character selected and its readings open. Entering karaoke again
-// comes back to the line the cursor is on.
-function editInEditor(index: number) {
-  const karaoke = useKaraokeStore.getState()
-  const projectId = karaoke.projectId
-  karaoke.exit()
-  useKaraokeStore.setState({ resumeProjectId: projectId })
-  // once the editor has mounted
-  requestAnimationFrame(() => {
-    useCursorStore.getState().selectRange(index, index + 1)
-    useReadingsStore.getState().setPicking(index)
-  })
+interface KaraokeReadingPickerProps {
+  rootRef: RefObject<HTMLDivElement | null>
+  analysis: TextAnalysis
+  script: DocumentStore['script']
+}
+// The readings of the pinyin tapped while editing timing, under it
+function KaraokeReadingPicker({
+  rootRef,
+  analysis,
+  script,
+}: KaraokeReadingPickerProps) {
+  const index = useReadingsStore((s) => s.picking)
+  const zoom = useKaraokeStore((s) => s.zoom)
+  const [style, setStyle] = useState<CSSProperties | null>(null)
+
+  useLayoutEffect(() => {
+    const place = () => {
+      const root = rootRef.current
+      const pinyin =
+        index === null
+          ? null
+          : root?.querySelector(`[data-karaoke-pinyin="${index}"]`)
+      if (!root || !pinyin) {
+        setStyle(null)
+        return
+      }
+      const rect = pinyin.getBoundingClientRect()
+      const rootRect = root.getBoundingClientRect()
+      const width = Math.min(READING_PICKER_WIDTH, rootRect.width - 16)
+      // above the pinyin in the lower half, clear of the player
+      const playerTop =
+        window.document
+          .querySelector('[data-karaoke-player]')
+          ?.getBoundingClientRect().top ?? window.innerHeight
+      const above = rect.top > playerTop / 2
+      setStyle({
+        width,
+        top: above
+          ? rect.top - rootRect.top - 6
+          : rect.bottom - rootRect.top + 6,
+        transform: above ? 'translateY(-100%)' : undefined,
+        left: clamp(
+          rect.left + rect.width / 2 - rootRect.left - width / 2,
+          8,
+          rootRect.width - width - 8,
+        ),
+      })
+    }
+    place()
+    window.addEventListener('resize', place)
+    return () => window.removeEventListener('resize', place)
+  }, [index, zoom, rootRef])
+
+  if (index === null || !style) return null
+  return (
+    <ReadingPopover
+      index={index}
+      analysis={analysis}
+      script={script}
+      style={style}
+    />
+  )
 }
 
 interface KaraokeViewProps {
@@ -276,9 +342,13 @@ export function KaraokeView({
   activeMarker = null,
 }: KaraokeViewProps) {
   const narrow = useIsMobile()
+  const canHover = useMemo(
+    () => window.matchMedia?.('(hover: hover)').matches === true,
+    [],
+  )
   const settingsDrawerOpen = useUiStore((s) => s.settingsDrawerOpen)
   const chromeHidden = useUiStore((s) => s.mobileChromeHidden)
-  const playing = useKaraokeStore((s) => s.playing)
+  const playStartSeq = useKaraokeStore((s) => s.playStartSeq)
   const autoFollow = useKaraokeStore((s) => s.autoFollow)
   const videoVisible = useKaraokeStore((s) => s.videoVisible)
   const zoom = useKaraokeStore((s) => s.zoom)
@@ -308,6 +378,20 @@ export function KaraokeView({
     INITIAL_WINDOW_SCROLL_STATE,
   )
   const settingsDrawerOpenRef = useRef(settingsDrawerOpen)
+  // the row being edited, by key: its pill stays shown and following stops,
+  // so the song playing on doesn't take it away
+  const [editingKey, setEditingKey] = useState<string | null>(null)
+  const editRow = (key: string) => {
+    setEditingKey(key)
+    useKaraokeStore.getState().setAutoFollow(false)
+  }
+  useEffect(() => {
+    if (autoFollow || !timingEdit) setEditingKey(null)
+  }, [autoFollow, timingEdit])
+  useEffect(() => {
+    if (!timingEdit) useReadingsStore.getState().setPicking(null)
+  }, [timingEdit])
+  useEffect(() => () => useReadingsStore.getState().setPicking(null), [])
 
   const registerTarget = useCallback((key: string, el: HTMLElement | null) => {
     if (el) {
@@ -618,28 +702,18 @@ export function KaraokeView({
   }, [narrow])
 
   // Lines scroll by themselves while playing, which never hides the header,
-  // so playing hides it. Scrolling up shows it again.
+  // so pressing play hides it. Scrolling up shows it again.
+  const lastPlayStartSeqRef = useRef(playStartSeq)
   useEffect(() => {
-    if (!narrow || !playing || settingsDrawerOpenRef.current) return
+    if (playStartSeq === lastPlayStartSeqRef.current) return
+    lastPlayStartSeqRef.current = playStartSeq
+    if (!narrow || settingsDrawerOpenRef.current) return
     scrollChromeRef.current = {
       chrome: { hidden: true, accumulatedY: 0 },
       lastScrollY: scrollChromeRef.current.lastScrollY,
     }
     useUiStore.getState().setMobileChromeHidden(true)
-  }, [narrow, playing])
-
-  // Back from editing text: start from the line the cursor is on
-  useEffect(() => {
-    const karaoke = useKaraokeStore.getState()
-    if (karaoke.resumeProjectId !== project.id) return
-    useKaraokeStore.setState({ resumeProjectId: null })
-    const segs = project.source?.segments ?? []
-    const index = findSegmentIndexAtChar(segs, useCursorStore.getState().index)
-    if (index < 0) return
-    karaoke.setAutoFollow(true)
-    karaoke.requestSeek(segmentSeekMs(segs[index].startMs, syncOffsetMs))
-    // only on entering
-  }, [])
+  }, [narrow, playStartSeq])
 
   useEffect(() => {
     settingsDrawerOpenRef.current = settingsDrawerOpen
@@ -716,6 +790,9 @@ export function KaraokeView({
     )
     const key = `marker-${marker.at}-${index}`
     if (!timingEdit) return <Fragment key={key}>{icon}</Fragment>
+    // by where it sits, which adding or removing others doesn't change
+    const editKey = `marker-${marker.at}`
+    const editing = editingKey === editKey
     return (
       <div
         key={key}
@@ -728,10 +805,12 @@ export function KaraokeView({
         <TimingPill
           attrs={{ 'data-karaoke-marker-timing': marker.at }}
           startMs={marker.startMs}
-          isActive={isActive}
+          showOnTouch={editingKey === null ? isActive : editing}
+          pinned={editing}
           outOfOrder={outOfOrder}
           syncOffsetMs={syncOffsetMs}
           onSetStart={(ms) => retimeMusicMarker(index, ms)}
+          onNudge={() => editRow(editKey)}
         >
           <button
             type="button"
@@ -741,7 +820,10 @@ export function KaraokeView({
               pillButtonClass,
               'text-muted-foreground hover:bg-destructive/10 hover:text-destructive',
             )}
-            onClick={() => removeMusicMarker(index)}
+            onClick={() => {
+              if (editing) setEditingKey(null)
+              removeMusicMarker(index)
+            }}
           >
             <Trash2Icon className="size-3" />
           </button>
@@ -781,6 +863,14 @@ export function KaraokeView({
         </div>
       )}
 
+      {timingEdit && (
+        <KaraokeReadingPicker
+          rootRef={rootRef}
+          analysis={analysis}
+          script={document.script}
+        />
+      )}
+
       <div className="w-full px-4 py-[28vh] sm:px-8">
         <div className="mx-auto flex w-full max-w-[min(100%,calc(42rem*max(1,var(--karaoke-scale,1))))] flex-col items-center gap-2.5 sm:gap-3">
           {blocks.length === 0 ? (
@@ -809,6 +899,12 @@ export function KaraokeView({
                 isTimed &&
                 activeMarker === null &&
                 block.segmentIndex === activeSegmentIndex
+              // by where it starts, which retiming it (splitting its segment)
+              // doesn't change
+              const editKey = `line-${block.charStart}`
+              const editing = editingKey === editKey
+              // the row whose pill shows on touch screens
+              const focused = editingKey === null ? isActive : editing
               const isPast =
                 isTimed &&
                 (block.segmentIndex < activeSegmentIndex ||
@@ -848,7 +944,10 @@ export function KaraokeView({
                             Boolean(hidden?.[charItem.index]) && !peeking
                           const visiblePinyin =
                             showPinyin && Boolean(reading) && !pinyinHidden
-                          const editable = timingEdit && visiblePinyin
+                          // on touch screens only the focused row's, so a
+                          // tap on a line still plays it
+                          const editable =
+                            timingEdit && visiblePinyin && (focused || canHover)
 
                           return (
                             <span
@@ -864,15 +963,20 @@ export function KaraokeView({
                                   aria-hidden={!visiblePinyin || undefined}
                                   data-karaoke-pinyin={charItem.index}
                                   title={
-                                    editable
-                                      ? 'Change in the editor'
-                                      : undefined
+                                    editable ? 'Change the reading' : undefined
                                   }
                                   onClick={
                                     editable
                                       ? (e) => {
                                           e.stopPropagation()
-                                          editInEditor(charItem.index)
+                                          editRow(editKey)
+                                          const readings =
+                                            useReadingsStore.getState()
+                                          readings.setPicking(
+                                            readings.picking === charItem.index
+                                              ? null
+                                              : charItem.index,
+                                          )
                                         }
                                       : undefined
                                   }
@@ -947,7 +1051,8 @@ export function KaraokeView({
                         ? 'Plays with the line above'
                         : 'Untimed'
                     }
-                    isActive={isActive}
+                    showOnTouch={focused}
+                    pinned={editing}
                     outOfOrder={
                       block.startsSegment && outOfOrder.has(block.segmentIndex)
                     }
@@ -955,6 +1060,7 @@ export function KaraokeView({
                     onSetStart={(ms) =>
                       retimeLine(block.charStart, block.charEnd, ms)
                     }
+                    onNudge={() => editRow(editKey)}
                   >
                     {pillSeparator}
                     <button

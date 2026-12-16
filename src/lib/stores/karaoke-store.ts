@@ -24,6 +24,8 @@ interface KaraokeState {
   active: boolean
   projectId: string | null
   playing: boolean
+  // the video played to its end
+  ended: boolean
   currentMs: number
   durationMs: number
   playbackRate: KaraokePlaybackRate
@@ -31,17 +33,22 @@ interface KaraokeState {
   videoVisible: boolean
   zoom: number
   timingEdit: boolean
-  // the project left to edit its text, which reopens timing edit at the
-  // cursor's line when karaoke is entered again
-  resumeProjectId: string | null
   seekRequest: KaraokeSeekRequest | null
   playToggleSeq: number
+  // counts the times playback started, not counting it picking up again
+  // after buffering
+  playStartSeq: number
 
   enter: (projectId: string) => void
   exit: () => void
   toggle: (projectId: string) => void
   setPlaybackState: (
-    patch: Partial<{ playing: boolean; currentMs: number; durationMs: number }>,
+    patch: Partial<{
+      playing: boolean
+      ended: boolean
+      currentMs: number
+      durationMs: number
+    }>,
   ) => void
   setPlaybackRate: (rate: KaraokePlaybackRate) => void
   setAutoFollow: (enabled: boolean) => void
@@ -54,6 +61,7 @@ interface KaraokeState {
   resetZoom: () => void
   requestSeek: (ms: number) => void
   requestPlayToggle: () => void
+  notePlayStart: () => void
 }
 
 const clampMs = (ms: number) => (Number.isFinite(ms) ? Math.max(0, ms) : 0)
@@ -64,6 +72,7 @@ export const useKaraokeStore = create<KaraokeState>()(
       active: false,
       projectId: null,
       playing: false,
+      ended: false,
       currentMs: 0,
       durationMs: 0,
       playbackRate: 1,
@@ -71,27 +80,29 @@ export const useKaraokeStore = create<KaraokeState>()(
       videoVisible: true,
       zoom: 1,
       timingEdit: false,
-      resumeProjectId: null,
       seekRequest: null,
       playToggleSeq: 0,
+      playStartSeq: 0,
 
       enter: (projectId) =>
-        set((state) => ({
+        set({
           active: true,
           projectId,
           playing: false,
+          ended: false,
           currentMs: 0,
           durationMs: 0,
           autoFollow: true,
-          timingEdit: state.resumeProjectId === projectId,
+          timingEdit: false,
           seekRequest: null,
-        })),
+        }),
 
       exit: () =>
         set({
           active: false,
           projectId: null,
           playing: false,
+          ended: false,
           currentMs: 0,
           durationMs: 0,
           timingEdit: false,
@@ -110,6 +121,7 @@ export const useKaraokeStore = create<KaraokeState>()(
       setPlaybackState: (patch) =>
         set((state) => ({
           playing: patch.playing ?? state.playing,
+          ended: patch.ended ?? state.ended,
           currentMs:
             patch.currentMs !== undefined
               ? clampMs(patch.currentMs)
@@ -152,12 +164,16 @@ export const useKaraokeStore = create<KaraokeState>()(
         const nextSeq = (get().seekRequest?.seq ?? 0) + 1
         set({
           currentMs: clamped,
+          ended: false,
           seekRequest: { ms: clamped, seq: nextSeq },
         })
       },
 
       requestPlayToggle: () =>
         set((state) => ({ playToggleSeq: state.playToggleSeq + 1 })),
+
+      notePlayStart: () =>
+        set((state) => ({ playStartSeq: state.playStartSeq + 1 })),
     }),
     {
       name: 'karaoke-view',
