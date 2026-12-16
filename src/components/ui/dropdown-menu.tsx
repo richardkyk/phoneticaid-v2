@@ -4,18 +4,63 @@ import { CircleIcon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 
+const MenuOpenContext = React.createContext<{
+  open: boolean
+  setOpen: (open: boolean) => void
+} | null>(null)
+
 function DropdownMenu({
+  open: openProp,
+  defaultOpen = false,
+  onOpenChange,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Root>) {
-  return <DropdownMenuPrimitive.Root data-slot="dropdown-menu" {...props} />
+  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(defaultOpen)
+  const open = openProp ?? uncontrolledOpen
+  const setOpen = (next: boolean) => {
+    if (openProp === undefined) setUncontrolledOpen(next)
+    onOpenChange?.(next)
+  }
+  return (
+    <MenuOpenContext.Provider value={{ open, setOpen }}>
+      <DropdownMenuPrimitive.Root
+        data-slot="dropdown-menu"
+        open={open}
+        onOpenChange={setOpen}
+        {...props}
+      />
+    </MenuOpenContext.Provider>
+  )
 }
 
+// Radix opens a menu as a finger touches down, so a swipe starting on the
+// trigger opens it rather than scrolling or pulling to refresh. A touch
+// opens it on the tap instead, which a swipe never makes.
 function DropdownMenuTrigger({
+  onPointerDown,
+  onClick,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Trigger>) {
+  const menu = React.useContext(MenuOpenContext)
+  // whether it was open when the touch began, as touching outside it
+  // closes it before the tap
+  const touchRef = React.useRef<{ wasOpen: boolean } | null>(null)
   return (
     <DropdownMenuPrimitive.Trigger
       data-slot="dropdown-menu-trigger"
+      onPointerDown={(e) => {
+        onPointerDown?.(e)
+        touchRef.current =
+          e.pointerType === "touch" ? { wasOpen: menu?.open ?? false } : null
+        // stops Radix opening it
+        if (touchRef.current) e.preventDefault()
+      }}
+      onClick={(e) => {
+        onClick?.(e)
+        if (touchRef.current && !e.defaultPrevented)
+          menu?.setOpen(!touchRef.current.wasOpen)
+        touchRef.current = null
+      }}
       {...props}
     />
   )

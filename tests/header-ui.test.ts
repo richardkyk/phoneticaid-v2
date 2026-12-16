@@ -14,6 +14,12 @@ import { useProjectsStore } from '@/lib/stores/projects-store'
 import { useUiStore } from '@/lib/stores/ui-store'
 import { AppHeader } from '@/components/app-header'
 import { ProjectsOverview } from '@/components/projects-overview'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 
 const { navigateMock, mobileState, accountMenuProps } = vi.hoisted(() => ({
   navigateMock: vi.fn(),
@@ -128,6 +134,61 @@ async function waitForAnimationFrame() {
     })
   })
 }
+
+describe('DropdownMenu on touch screens', () => {
+  it('opens on a tap rather than as the finger touches down, so swipes pass through', () => {
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    act(() => {
+      root.render(
+        createElement(
+          DropdownMenu,
+          null,
+          createElement(DropdownMenuTrigger, null, 'Menu'),
+          createElement(
+            DropdownMenuContent,
+            null,
+            createElement(DropdownMenuItem, null, 'Item'),
+          ),
+        ),
+      )
+    })
+    const trigger = host.querySelector<HTMLButtonElement>('button')!
+    const press = (pointerType: string) =>
+      act(() => {
+        trigger.dispatchEvent(
+          new PointerEvent('pointerdown', {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+            pointerType,
+          }),
+        )
+      })
+    const isOpen = () => trigger.getAttribute('data-state') === 'open'
+
+    try {
+      // a touch that turns into a swipe never opens it
+      press('touch')
+      expect(isOpen()).toBe(false)
+      // a tap does
+      press('touch')
+      act(() => trigger.click())
+      expect(isOpen()).toBe(true)
+      // tapping it again closes it
+      press('touch')
+      act(() => trigger.click())
+      expect(isOpen()).toBe(false)
+      // the mouse still opens it on pointerdown
+      press('mouse')
+      expect(isOpen()).toBe(true)
+    } finally {
+      act(() => root.unmount())
+      host.remove()
+    }
+  })
+})
 
 describe('ProjectsOverview header', () => {
   let container: HTMLDivElement

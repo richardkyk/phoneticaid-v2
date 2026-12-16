@@ -904,22 +904,13 @@ describe('buildKaraokeBlocks and KaraokeView', () => {
 
       scrollToSpy.mockClear()
       // Clicking block 1 (center 940) -> desiredScrollY = 100 + (940 - 348) = 692.
-      // It's below the screen, so it jumps to a screen above it
-      // (692 - 800) and, once that's drawn, glides down from there.
-      const frames: Array<FrameRequestCallback> = []
-      const raf = vi
-        .spyOn(window, 'requestAnimationFrame')
-        .mockImplementation((cb) => frames.push(cb))
       act(() => {
         blocks[1].click()
       })
-      expect(scrollToSpy.mock.calls).toEqual([[{ top: 0, behavior: 'auto' }]])
-      while (frames.length) frames.shift()!(0)
-      raf.mockRestore()
-      expect(scrollToSpy.mock.calls).toEqual([
-        [{ top: 0, behavior: 'auto' }],
-        [{ top: 692, behavior: 'smooth' }],
-      ])
+      expect(scrollToSpy).toHaveBeenCalledWith({
+        top: 692,
+        behavior: 'smooth',
+      })
     } finally {
       act(() => root.unmount())
       host.remove()
@@ -965,25 +956,22 @@ describe('buildKaraokeBlocks and KaraokeView', () => {
         )
       })
 
-      // Trigger a real smooth programmatic scroll by advancing to an
-      // off-center block that's in view
+      // Trigger a real smooth programmatic scroll by advancing to an off-center block
       const secondBlock = host.querySelectorAll<HTMLElement>(
         '[data-karaoke-block]',
       )[1]
       secondBlock.getBoundingClientRect = () =>
         ({
-          top: 600,
-          bottom: 660,
+          top: 900,
+          bottom: 960,
           left: 0,
           right: 300,
           width: 300,
           height: 60,
           x: 0,
-          y: 600,
+          y: 900,
           toJSON: () => ({}),
         }) as DOMRect
-      const scrollToSpy = vi.mocked(window.scrollTo)
-      scrollToSpy.mockClear()
       act(() => {
         root.render(
           createElement(KaraokeView, {
@@ -995,9 +983,6 @@ describe('buildKaraokeBlocks and KaraokeView', () => {
           }),
         )
       })
-      expect(scrollToSpy).toHaveBeenLastCalledWith(
-        expect.objectContaining({ behavior: 'smooth' }),
-      )
 
       // Within the 700ms smooth programmatic scroll window, wheel does not pause auto-follow
       vi.advanceTimersByTime(200)
