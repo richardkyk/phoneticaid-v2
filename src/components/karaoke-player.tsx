@@ -3,6 +3,7 @@ import {
   ALargeSmallIcon,
   LocateFixedIcon,
   PauseIcon,
+  PencilLineIcon,
   PlayIcon,
   Repeat1Icon,
   SkipBackIcon,
@@ -26,6 +27,7 @@ import {
   formatSyncOffset,
   nextPlaybackRate,
   reanchorPlaybackClock,
+  segmentEndMs,
   segmentSeekMs,
   stepPlaybackClock,
 } from '@/lib/karaoke'
@@ -172,6 +174,7 @@ export function KaraokePlayer({
   const durationMs = useKaraokeStore((s) => s.durationMs)
   const playbackRate = useKaraokeStore((s) => s.playbackRate)
   const loopSegmentIndex = useKaraokeStore((s) => s.loopSegmentIndex)
+  const timingEdit = useKaraokeStore((s) => s.timingEdit)
   const autoFollow = useKaraokeStore((s) => s.autoFollow)
   const videoVisible = useKaraokeStore((s) => s.videoVisible)
   const zoom = useKaraokeStore((s) => s.zoom)
@@ -388,7 +391,10 @@ export function KaraokePlayer({
           loopSeg.startMs,
           syncOffsetMsRef.current,
         )
-        const loopEndMs = segmentSeekMs(loopSeg.endMs, syncOffsetMsRef.current)
+        const loopEndMs = segmentSeekMs(
+          segmentEndMs(segs, store.loopSegmentIndex),
+          syncOffsetMsRef.current,
+        )
         if (loopEndMs > loopStartMs && ms >= loopEndMs) {
           clockRef.current = createPlaybackClockForSeek(
             loopStartMs,
@@ -894,6 +900,19 @@ export function KaraokePlayer({
             {syncOffsetMs !== 0 && (
               <span>{formatSyncOffset(syncOffsetMs)}</span>
             )}
+          </Button>
+
+          <Button
+            type="button"
+            variant={timingEdit ? 'secondary' : 'ghost'}
+            size="icon-sm"
+            title={timingEdit ? 'Done editing line timing' : 'Edit line timing'}
+            aria-label="Edit line timing"
+            aria-pressed={timingEdit}
+            className={cn('shadow-none', timingEdit && 'text-[var(--brand)]')}
+            onClick={() => useKaraokeStore.getState().toggleTimingEdit()}
+          >
+            <PencilLineIcon className="size-4" />
           </Button>
 
           <Button

@@ -12,9 +12,6 @@ export const MIN_KARAOKE_ZOOM = KARAOKE_ZOOM_LEVELS[0]
 export const MAX_KARAOKE_ZOOM =
   KARAOKE_ZOOM_LEVELS[KARAOKE_ZOOM_LEVELS.length - 1]
 
-export const KARAOKE_INTERLUDE_MIN_MS = 3000
-export const KARAOKE_UPCOMING_CUE_MS = 2000
-
 export const KARAOKE_HIGHLIGHT_LEAD_MS = 150
 export const KARAOKE_SYNC_OFFSET_STEP_MS = 100
 export const KARAOKE_SYNC_OFFSET_LIMIT_MS = MAX_SYNC_OFFSET_MS
@@ -44,35 +41,28 @@ export interface KaraokeChar {
   char: string
 }
 
+// One text line of the karaoke view. `segmentIndex` is the timed segment the
+// line plays in (-1 when untimed), and `startsSegment` marks the line that
+// carries that segment's start time.
 export interface KaraokeLyricBlock {
   id: string
   segmentIndex: number
+  startsSegment: boolean
   startMs: number | null
-  endMs: number | null
+  charStart: number
+  charEnd: number
   lines: Array<Array<KaraokeChar>>
   hasStanzaBreakBefore: boolean
 }
 
-export interface KaraokeInterlude {
-  id: string
-  startMs: number
-  endMs: number
-  nextSegmentIndex: number
-}
-
-export type KaraokeTimelineItem =
-  | ({ kind: 'lyric' } & KaraokeLyricBlock)
-  | ({ kind: 'interlude' } & KaraokeInterlude)
-
-export interface KaraokePlaybackCue {
-  activeSegmentIndex: number
-  activeInterludeId: string | null
-  upcomingSegmentIndex: number
-}
-
-const GAP_HOLD_MS = 200
 const INTER_SEGMENT_SNAP_CHARS = 4
-const STANZA_PAUSE_MS = 3000
+// Lines keep at least this far apart when retimed, so they stay in order
+export const KARAOKE_MIN_LINE_GAP_MS = 100
+export const KARAOKE_NUDGE_MS = 100
+const DEFAULT_LINE_MS = 4000
+// A line stays lit for at most this multiple of the song's typical spacing,
+// so the last line before an instrumental break turns off on its own
+const LINE_HOLD_FACTOR = 1.5
 
 export function canUseKaraoke(
   source?: ProjectSource,
@@ -82,6 +72,38 @@ export function canUseKaraoke(
     typeof source.videoId === 'string' &&
     source.videoId.length > 0
   )
+}
+
+const typicalCache = new WeakMap<ReadonlyArray<TranscriptSegment>, number>()
+
+// The median time from one line's start to the next. Breaks between verses
+// are rare enough that the median ignores them.
+export function typicalLineMs(
+  segments: ReadonlyArray<TranscriptSegment>,
+): number {
+  const cached = typicalCache.get(segments)
+  if (cached !== undefined) return cached
+  const gaps: Array<number> = []
+  for (let i = 1; i < segments.length; i++) {
+    const gap = segments[i].startMs - segments[i - 1].startMs
+    if (gap > 0) gaps.push(gap)
+  }
+  gaps.sort((a, b) => a - b)
+  const typical = gaps.length ? gaps[gaps.length >> 1] : DEFAULT_LINE_MS
+  typicalCache.set(segments, typical)
+  return typical
+}
+
+// Lines end where the next begins, or after a typical line's length when a
+// break follows. Stored end times are ignored: only starts are edited.
+export function segmentEndMs(
+  segments: ReadonlyArray<TranscriptSegment>,
+  index: number,
+): number {
+  const seg = segments[index]
+  const hold = seg.startMs + typicalLineMs(segments) * LINE_HOLD_FACTOR
+  const next = segments[index + 1]
+  return next ? Math.min(next.startMs, hold) : hold
 }
 
 export function findActiveSegmentIndex(
@@ -107,16 +129,7 @@ export function findActiveSegmentIndex(
   }
 
   if (candidate === -1) return -1
-
-  const seg = segments[candidate]
-  if (currentMs < seg.endMs) return candidate
-
-  const next = segments[candidate + 1]
-  if (next && next.startMs - seg.endMs < GAP_HOLD_MS) {
-    return candidate
-  }
-
-  return -1
+  return currentMs < segmentEndMs(segments, candidate) ? candidate : -1
 }
 
 export function findSegmentIndexAtChar(
@@ -159,7 +172,8 @@ export function findSegmentIndexAtChar(
 // Moves segment character ranges through one text edit: `deleted` characters
 // removed at `at`, then `inserted` characters added there. Text typed at a
 // line's edges joins that line, unless it sits between two touching segments,
-// where it joins the earlier one.
+// where it joins the earlier one. A segment whose text is all deleted is
+// dropped.
 export function shiftSegmentsForEdit(
   segments: ReadonlyArray<TranscriptSegment>,
   at: number,
@@ -178,13 +192,10 @@ export function shiftSegmentsForEdit(
     if (p >= editEnd) return p - deleted + inserted
     return at
   }
-  return segments.map((seg) => {
+  return segments.flatMap((seg) => {
     const charStart = mapStart(seg.charStart)
-    return {
-      ...seg,
-      charStart,
-      charEnd: Math.max(charStart, mapEnd(seg.charEnd)),
-    }
+    const charEnd = mapEnd(seg.charEnd)
+    return charEnd > charStart ? [{ ...seg, charStart, charEnd }] : []
   })
 }
 
@@ -223,6 +234,14 @@ export function formatPlaybackTime(ms: number): string {
     return `${hours}:${String(minutes).padStart(2, '0')}:${ss}`
   }
   return `${minutes}:${ss}`
+}
+
+// A line's start time to the tenth of a second, e.g. 1:05.3
+export function formatLineTime(ms: number): string {
+  const tenths = Math.max(0, Math.round(ms / 100))
+  const minutes = Math.floor(tenths / 600)
+  const seconds = (tenths % 600) / 10
+  return `${minutes}:${seconds.toFixed(1).padStart(4, '0')}`
 }
 
 export function nextPlaybackRate(
@@ -452,105 +471,61 @@ export function stepPlaybackClock(
   }
 }
 
-function sliceToLines(
-  text: string,
-  start: number,
-  end: number,
-): Array<Array<KaraokeChar>> {
-  const clampedStart = Math.max(0, Math.min(start, text.length))
-  const clampedEnd = Math.max(clampedStart, Math.min(end, text.length))
-  const rawLines: Array<Array<KaraokeChar>> = [[]]
-
-  for (let i = clampedStart; i < clampedEnd; i++) {
-    const ch = text[i]
-    if (ch === '\r') continue
-    if (ch === '\n') {
-      rawLines.push([])
-    } else {
-      rawLines[rawLines.length - 1].push({ index: i, char: ch })
-    }
-  }
-
-  const lines: Array<Array<KaraokeChar>> = []
-  for (const line of rawLines) {
-    let first = 0
-    while (first < line.length && /\s/.test(line[first].char)) first++
-    let last = line.length - 1
-    while (last >= first && /\s/.test(line[last].char)) last--
-    if (first <= last) {
-      lines.push(line.slice(first, last + 1))
-    }
-  }
-
-  return lines
-}
-
+// Splits the text into blocks: one per non-blank line, further split where a
+// segment starts or ends inside the line (speech puts several on one line).
+// Each block is tied to the segment it plays in, and the first block of a
+// segment carries its start time. Blank lines mark stanza breaks.
 export function buildKaraokeBlocks(
   text: string,
-  segments?: ReadonlyArray<TranscriptSegment>,
+  segments: ReadonlyArray<TranscriptSegment> = [],
 ): Array<KaraokeLyricBlock> {
-  if (!text) return []
+  const blocks: Array<KaraokeLyricBlock> = []
+  let pendingStanzaBreak = false
+  let seg = 0
+  let lastStartedSeg = -1
 
-  if (segments && segments.length > 0) {
-    const blocks: Array<KaraokeLyricBlock> = []
-    let prevSeg: TranscriptSegment | null = null
-
-    for (let i = 0; i < segments.length; i++) {
-      const seg = segments[i]
-      const lines = sliceToLines(text, seg.charStart, seg.charEnd)
-      if (lines.length === 0) continue
-
-      let hasStanzaBreakBefore = false
-      if (prevSeg) {
-        const gapText = text.slice(
-          Math.max(0, prevSeg.charEnd),
-          Math.max(prevSeg.charEnd, seg.charStart),
-        )
-        const newlineCount = (gapText.match(/\n/g) ?? []).length
-        if (
-          newlineCount >= 2 ||
-          seg.startMs - prevSeg.endMs >= STANZA_PAUSE_MS
-        ) {
-          hasStanzaBreakBefore = true
-        }
-      }
-
-      blocks.push({
-        id: `seg-${i}`,
-        segmentIndex: i,
-        startMs: seg.startMs,
-        endMs: seg.endMs,
-        lines,
-        hasStanzaBreakBefore,
-      })
-      prevSeg = seg
-    }
-
-    if (blocks.length > 0) return blocks
+  const push = (from: number, to: number, segmentIndex: number) => {
+    while (from < to && /\s/.test(text[from])) from++
+    while (to > from && /\s/.test(text[to - 1])) to--
+    if (from === to) return
+    const startsSegment = segmentIndex > lastStartedSeg
+    if (startsSegment) lastStartedSeg = segmentIndex
+    const line: Array<KaraokeChar> = []
+    for (let c = from; c < to; c++) line.push({ index: c, char: text[c] })
+    blocks.push({
+      id: startsSegment ? `seg-${segmentIndex}` : `line-${from}`,
+      segmentIndex,
+      startsSegment,
+      startMs: startsSegment ? segments[segmentIndex].startMs : null,
+      charStart: from,
+      charEnd: to,
+      lines: [line],
+      hasStanzaBreakBefore: pendingStanzaBreak,
+    })
+    pendingStanzaBreak = false
   }
 
-  // Fallback for untimed YouTube transcripts: split by line breaks so the
-  // Spotify-style centered reading view still works cleanly.
-  const blocks: Array<KaraokeLyricBlock> = []
   let lineStart = 0
-  let pendingStanzaBreak = false
-  let blockIdx = 0
-
   for (let i = 0; i <= text.length; i++) {
     if (i < text.length && text[i] !== '\n') continue
-    const lines = sliceToLines(text, lineStart, i)
-    if (lines.length === 0) {
+    const lineEnd = i
+    if (text.slice(lineStart, lineEnd).trim() === '') {
       if (blocks.length > 0) pendingStanzaBreak = true
-    } else {
-      blocks.push({
-        id: `line-${blockIdx++}`,
-        segmentIndex: -1,
-        startMs: null,
-        endMs: null,
-        lines,
-        hasStanzaBreakBefore: pendingStanzaBreak,
-      })
-      pendingStanzaBreak = false
+    }
+
+    let pos = lineStart
+    while (pos < lineEnd) {
+      while (seg < segments.length && segments[seg].charEnd <= pos) seg++
+      const covering = segments[seg] as TranscriptSegment | undefined
+      if (covering && covering.charStart <= pos) {
+        const to = Math.min(lineEnd, covering.charEnd)
+        push(pos, to, seg)
+        pos = to
+      } else {
+        const to = Math.min(lineEnd, covering ? covering.charStart : lineEnd)
+        push(pos, to, -1)
+        pos = to
+      }
     }
     lineStart = i + 1
   }
@@ -558,127 +533,51 @@ export function buildKaraokeBlocks(
   return blocks
 }
 
-export function buildKaraokeTimeline(
-  text: string,
-  segments?: ReadonlyArray<TranscriptSegment>,
-): Array<KaraokeTimelineItem> {
-  const blocks = buildKaraokeBlocks(text, segments)
-  const timeline: Array<KaraokeTimelineItem> = []
-  let prevTimed: {
-    segmentIndex: number
-    startMs: number
-    endMs: number
-  } | null = null
+const clampBetween = (ms: number, lo: number, hi: number) =>
+  lo <= hi ? Math.min(hi, Math.max(lo, ms)) : Math.round((lo + hi) / 2)
 
-  for (const block of blocks) {
-    if (
-      block.segmentIndex >= 0 &&
-      block.startMs !== null &&
-      block.endMs !== null
-    ) {
-      if (!prevTimed) {
-        if (block.startMs >= KARAOKE_INTERLUDE_MIN_MS) {
-          timeline.push({
-            kind: 'interlude',
-            id: 'interlude-intro',
-            startMs: 0,
-            endMs: block.startMs,
-            nextSegmentIndex: block.segmentIndex,
-          })
-        }
-      } else if (block.startMs - prevTimed.endMs >= KARAOKE_INTERLUDE_MIN_MS) {
-        timeline.push({
-          kind: 'interlude',
-          id: `interlude-${prevTimed.segmentIndex}-${block.segmentIndex}`,
-          startMs: prevTimed.endMs,
-          endMs: block.startMs,
-          nextSegmentIndex: block.segmentIndex,
-        })
-      }
-
-      timeline.push({ kind: 'lyric', ...block })
-      prevTimed = {
-        segmentIndex: block.segmentIndex,
-        startMs: block.startMs,
-        endMs: block.endMs,
-      }
-    } else {
-      timeline.push({ kind: 'lyric', ...block })
-    }
-  }
-
-  return timeline
-}
-
-export function interludeProgress(
+// Sets when the line [charStart, charEnd) starts singing. A segment that
+// begins on the line is retimed, a line inside a longer segment splits it,
+// and an untimed line gets a segment of its own. The time is kept between
+// the neighbouring lines' starts so segments stay in order.
+export function setLineStartMs(
+  segments: ReadonlyArray<TranscriptSegment>,
+  charStart: number,
+  charEnd: number,
   startMs: number,
-  endMs: number,
-  highlightTimeMs: number,
-): number {
-  if (
-    !Number.isFinite(startMs) ||
-    !Number.isFinite(endMs) ||
-    !Number.isFinite(highlightTimeMs) ||
-    endMs <= startMs
-  ) {
-    return 0
-  }
-  return Math.max(
-    0,
-    Math.min(1, (highlightTimeMs - startMs) / (endMs - startMs)),
-  )
-}
+): Array<TranscriptSegment> {
+  const next = segments.slice()
+  let index = next.findIndex((seg) => seg.charEnd > charStart)
+  if (index === -1) index = next.length
+  const seg = next[index] as TranscriptSegment | undefined
 
-export function getKaraokePlaybackCue(
-  timeline: ReadonlyArray<KaraokeTimelineItem>,
-  highlightTimeMs: number,
-  activeSegmentIndex: number,
-): KaraokePlaybackCue {
-  if (
-    activeSegmentIndex >= 0 ||
-    !Number.isFinite(highlightTimeMs) ||
-    highlightTimeMs < 0
-  ) {
-    return {
-      activeSegmentIndex,
-      activeInterludeId: null,
-      upcomingSegmentIndex: -1,
-    }
+  if (seg && seg.charStart < charStart && seg.charEnd > charStart) {
+    // the line sits inside a longer segment: split it here
+    next.splice(
+      index,
+      1,
+      { ...seg, charEnd: charStart },
+      {
+        ...seg,
+        charStart,
+      },
+    )
+    index += 1
+  } else if (!seg || seg.charStart >= charEnd) {
+    // an untimed line: give it a segment of its own
+    next.splice(index, 0, { startMs, endMs: startMs, charStart, charEnd })
   }
 
-  let activeInterludeId: string | null = null
-  let upcomingSegmentIndex = -1
-  let checkedUpcoming = false
-
-  for (const item of timeline) {
-    if (
-      activeInterludeId === null &&
-      item.kind === 'interlude' &&
-      highlightTimeMs >= item.startMs &&
-      highlightTimeMs < item.endMs
-    ) {
-      activeInterludeId = item.id
-    }
-
-    if (
-      !checkedUpcoming &&
-      item.kind === 'lyric' &&
-      item.segmentIndex >= 0 &&
-      item.startMs !== null &&
-      item.startMs > highlightTimeMs
-    ) {
-      checkedUpcoming = true
-      if (item.startMs - highlightTimeMs <= KARAOKE_UPCOMING_CUE_MS) {
-        upcomingSegmentIndex = item.segmentIndex
-      }
-    }
-
-    if (activeInterludeId !== null && checkedUpcoming) break
+  const lo = index > 0 ? next[index - 1].startMs + KARAOKE_MIN_LINE_GAP_MS : 0
+  const hi =
+    index < next.length - 1
+      ? next[index + 1].startMs - KARAOKE_MIN_LINE_GAP_MS
+      : Number.POSITIVE_INFINITY
+  const ms = Math.round(clampBetween(startMs, lo, hi))
+  next[index] = {
+    ...next[index],
+    startMs: ms,
+    endMs: Math.max(ms, next[index].endMs),
   }
-
-  return {
-    activeSegmentIndex,
-    activeInterludeId,
-    upcomingSegmentIndex,
-  }
+  return next
 }

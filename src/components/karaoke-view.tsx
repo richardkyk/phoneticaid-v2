@@ -1,18 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import type { CSSProperties } from 'react'
-import { MusicIcon, Repeat1Icon } from 'lucide-react'
-import { useShallow } from 'zustand/react/shallow'
+import { MinusIcon, PlusIcon, Repeat1Icon, TimerIcon } from 'lucide-react'
 import { useIsMobile } from '@/hooks/use-mobile'
 import {
+  KARAOKE_NUDGE_MS,
   MAX_KARAOKE_ZOOM,
   MIN_KARAOKE_ZOOM,
-  buildKaraokeTimeline,
+  buildKaraokeBlocks,
   clampSyncOffsetMs,
-  getKaraokePlaybackCue,
-  interludeProgress,
-  karaokeHighlightTimeMs,
+  formatLineTime,
   segmentSeekMs,
 } from '@/lib/karaoke'
+import type { KaraokeLyricBlock } from '@/lib/karaoke'
 import {
   INITIAL_CHROME_STATE,
   INITIAL_WINDOW_SCROLL_STATE,
@@ -21,7 +20,7 @@ import {
 import type { WindowScrollChromeState } from '@/lib/mobile-chrome'
 import { getText } from '@/lib/piece-table'
 import type { DocumentStore } from '@/lib/stores/document-store'
-import { useKaraokeStore } from '@/lib/stores/karaoke-store'
+import { retimeLine, useKaraokeStore } from '@/lib/stores/karaoke-store'
 import type { Project } from '@/lib/stores/projects-store'
 import { useRevealStore } from '@/lib/stores/reveal-store'
 import { useUiStore } from '@/lib/stores/ui-store'
@@ -37,47 +36,69 @@ type GestureEvent = UIEvent & {
   scale: number
 }
 
-interface InterludeDotsProps {
-  startMs: number
-  endMs: number
+interface LineTimingControlsProps {
+  block: KaraokeLyricBlock
   syncOffsetMs: number
-  active: boolean
 }
 
-function InterludeDots({
-  startMs,
-  endMs,
-  syncOffsetMs,
-  active,
-}: InterludeDotsProps) {
-  const currentMs = useKaraokeStore((s) => (active ? s.currentMs : -1))
-  const progress = active
-    ? interludeProgress(
-        startMs,
-        endMs,
-        karaokeHighlightTimeMs(currentMs, syncOffsetMs),
-      )
-    : 0
+// Shown under each line while editing timing. Times are segment times, so
+// "now" removes the sync offset that playback adds.
+function LineTimingControls({ block, syncOffsetMs }: LineTimingControlsProps) {
+  const setStart = (ms: number) =>
+    retimeLine(block.charStart, block.charEnd, Math.max(0, ms))
+  const setToNow = () =>
+    setStart(useKaraokeStore.getState().currentMs - syncOffsetMs)
+  const buttonClass =
+    'inline-flex h-7 items-center gap-1 rounded-full border border-border bg-background px-2.5 text-xs font-medium tabular-nums hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]'
 
   return (
-    <span aria-hidden="true" className="inline-flex items-center gap-1.5">
-      {[0, 1, 2].map((dotIdx) => {
-        const filled = active && progress >= dotIdx / 3
-        return (
+    <div
+      data-karaoke-timing={block.charStart}
+      className="-mt-1 mb-1 flex items-center justify-center gap-1.5"
+    >
+      {block.startMs !== null ? (
+        <>
+          <button
+            type="button"
+            aria-label="Start earlier"
+            title={`Start earlier (-${KARAOKE_NUDGE_MS / 1000}s)`}
+            className={buttonClass}
+            onClick={() => setStart(block.startMs! - KARAOKE_NUDGE_MS)}
+          >
+            <MinusIcon className="size-3" />
+          </button>
           <span
-            key={dotIdx}
-            data-interlude-dot={dotIdx}
-            data-filled={filled ? '' : undefined}
-            className={cn(
-              'size-1.5 rounded-full transition-all duration-200',
-              filled
-                ? 'scale-110 bg-[var(--brand)] opacity-100'
-                : 'bg-current opacity-30',
-            )}
-          />
-        )
-      })}
-    </span>
+            data-karaoke-line-start=""
+            className="min-w-14 text-center text-xs font-medium tabular-nums"
+          >
+            {formatLineTime(block.startMs)}
+          </span>
+          <button
+            type="button"
+            aria-label="Start later"
+            title={`Start later (+${KARAOKE_NUDGE_MS / 1000}s)`}
+            className={buttonClass}
+            onClick={() => setStart(block.startMs! + KARAOKE_NUDGE_MS)}
+          >
+            <PlusIcon className="size-3" />
+          </button>
+        </>
+      ) : (
+        <span className="text-xs text-muted-foreground">
+          {block.segmentIndex >= 0 ? 'Plays with the line above' : 'Untimed'}
+        </span>
+      )}
+      <button
+        type="button"
+        aria-label="Start this line now"
+        title="Start this line at the current playback time"
+        className={cn(buttonClass, 'text-[var(--brand)]')}
+        onClick={setToNow}
+      >
+        <TimerIcon className="size-3" />
+        Now
+      </button>
+    </div>
   )
 }
 
@@ -107,23 +128,10 @@ export function KaraokeView({
   const hidden = useHiddenPinyin(document, analysis)
   const text = useMemo(() => getText(project.pt), [project.pt])
   const syncOffsetMs = clampSyncOffsetMs(project.source?.syncOffsetMs)
-  const timeline = useMemo(
-    () => buildKaraokeTimeline(text, project.source?.segments),
+  const timingEdit = useKaraokeStore((s) => s.timingEdit)
+  const blocks = useMemo(
+    () => buildKaraokeBlocks(text, project.source?.segments),
     [text, project.source?.segments],
-  )
-
-  const { activeInterludeId, upcomingSegmentIndex } = useKaraokeStore(
-    useShallow((state) => {
-      const cue = getKaraokePlaybackCue(
-        timeline,
-        karaokeHighlightTimeMs(state.currentMs, syncOffsetMs),
-        activeSegmentIndex,
-      )
-      return {
-        activeInterludeId: cue.activeInterludeId,
-        upcomingSegmentIndex: cue.upcomingSegmentIndex,
-      }
-    }),
   )
 
   const rootRef = useRef<HTMLDivElement>(null)
@@ -186,9 +194,9 @@ export function KaraokeView({
   )
 
   const activeTargetKey =
-    activeSegmentIndex >= 0 ? `seg-${activeSegmentIndex}` : activeInterludeId
+    activeSegmentIndex >= 0 ? `seg-${activeSegmentIndex}` : null
 
-  // Smoothly center the active line or interlude whenever it changes,
+  // Smoothly center the active line whenever it changes,
   // auto-follow is turned back on, the docked video toggles, or zoom changes.
   useEffect(() => {
     const zoomChanged = lastZoomRef.current !== zoom
@@ -463,8 +471,9 @@ export function KaraokeView({
     }
   }, [])
 
-  const handleSelectBlock = (segmentIndex: number, startMs: number | null) => {
-    if (segmentIndex < 0 || startMs === null) return
+  const handleSelectBlock = (segmentIndex: number) => {
+    const startMs = project.source?.segments?.[segmentIndex]?.startMs
+    if (segmentIndex < 0 || startMs === undefined) return
     const karaoke = useKaraokeStore.getState()
     if (karaoke.loopSegmentIndex !== null) {
       karaoke.setLoopSegmentIndex(segmentIndex)
@@ -472,13 +481,6 @@ export function KaraokeView({
     karaoke.setAutoFollow(true)
     karaoke.requestSeek(segmentSeekMs(startMs, syncOffsetMs))
     scrollToTarget(`seg-${segmentIndex}`, 'smooth')
-  }
-
-  const handleSelectInterlude = (id: string, startMs: number) => {
-    const karaoke = useKaraokeStore.getState()
-    karaoke.setAutoFollow(true)
-    karaoke.requestSeek(segmentSeekMs(startMs, syncOffsetMs))
-    scrollToTarget(id, 'smooth')
   }
 
   const showPinyin = document.showPinyin
@@ -499,90 +501,38 @@ export function KaraokeView({
 
       <div className="w-full px-4 py-[28vh] sm:px-8">
         <div className="mx-auto flex w-full max-w-[min(100%,calc(42rem*max(1,var(--karaoke-scale,1))))] flex-col items-center gap-2.5 sm:gap-3">
-          {timeline.length === 0 ? (
+          {blocks.length === 0 ? (
             <p className="py-16 text-center text-sm text-muted-foreground">
               No lyrics to display yet.
             </p>
           ) : (
-            timeline.map((item, idx) => {
-              if (item.kind === 'interlude') {
-                const isActiveInterlude = item.id === activeInterludeId
-                return (
-                  <button
-                    key={item.id}
-                    ref={(el) => registerTarget(item.id, el)}
-                    type="button"
-                    data-karaoke-interlude={item.id}
-                    data-karaoke-interlude-active={
-                      isActiveInterlude ? '' : undefined
-                    }
-                    aria-label="Instrumental break"
-                    aria-current={isActiveInterlude ? 'true' : undefined}
-                    onClick={() => handleSelectInterlude(item.id, item.startMs)}
-                    className={cn(
-                      'my-2 inline-flex cursor-pointer items-center justify-center gap-2 rounded-full px-4 py-2 transition-all duration-300 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]',
-                      isActiveInterlude
-                        ? 'scale-[1.02] bg-[var(--brand)]/10 text-[var(--brand)] opacity-100 ring-1 ring-[var(--brand)]/25'
-                        : 'text-muted-foreground opacity-55 hover:bg-muted/40 hover:opacity-90',
-                    )}
-                  >
-                    <MusicIcon className="size-4" />
-                    <InterludeDots
-                      startMs={item.startMs}
-                      endMs={item.endMs}
-                      syncOffsetMs={syncOffsetMs}
-                      active={isActiveInterlude}
-                    />
-                  </button>
-                )
-              }
-
-              const block = item
-              const precededByInterlude =
-                idx > 0 && timeline[idx - 1].kind === 'interlude'
-              const isTimed = block.segmentIndex >= 0 && block.startMs !== null
+            blocks.map((block) => {
+              const isTimed = block.segmentIndex >= 0
               const isActive =
                 isTimed && block.segmentIndex === activeSegmentIndex
-              const isUpcoming =
-                isTimed &&
-                !isActive &&
-                block.segmentIndex === upcomingSegmentIndex
               const isPast =
                 isTimed &&
                 activeSegmentIndex >= 0 &&
                 block.segmentIndex < activeSegmentIndex
               const isLooped =
-                isTimed && loopSegmentIndex === block.segmentIndex
+                block.startsSegment && loopSegmentIndex === block.segmentIndex
 
               const blockClassName = cn(
                 'group relative w-full rounded-2xl px-4 py-3 text-center transition-all duration-300 ease-out sm:px-6 sm:py-3.5',
-                block.hasStanzaBreakBefore &&
-                  !precededByInterlude &&
-                  'mt-6 sm:mt-8',
+                block.hasStanzaBreakBefore && 'mt-6 sm:mt-8',
                 isTimed &&
                   'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]',
                 isActive
                   ? 'scale-[1.02] bg-[var(--brand)]/10 text-[var(--ink)] opacity-100 ring-1 ring-[var(--brand)]/25 shadow-2xs'
-                  : isUpcoming
-                    ? 'bg-[var(--brand)]/[0.045] text-[var(--ink)] opacity-90 ring-1 ring-[var(--brand)]/25'
-                    : isPast
-                      ? 'text-[var(--ink)] opacity-40 hover:bg-muted/40 hover:opacity-75'
-                      : activeSegmentIndex >= 0
-                        ? 'text-[var(--ink)] opacity-65 hover:bg-muted/40 hover:opacity-90'
-                        : 'text-[var(--ink)] opacity-85 hover:bg-muted/40 hover:opacity-100',
+                  : isPast
+                    ? 'text-[var(--ink)] opacity-40 hover:bg-muted/40 hover:opacity-75'
+                    : activeSegmentIndex >= 0
+                      ? 'text-[var(--ink)] opacity-65 hover:bg-muted/40 hover:opacity-90'
+                      : 'text-[var(--ink)] opacity-85 hover:bg-muted/40 hover:opacity-100',
               )
 
               const content = (
                 <>
-                  {isUpcoming && (
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute top-1.5 right-3 inline-flex items-center gap-1 text-[10px] font-medium text-[var(--brand)]"
-                    >
-                      <span className="size-1.5 rounded-full bg-[var(--brand)]" />
-                      Up next
-                    </span>
-                  )}
                   <div className="flex flex-col items-center gap-1.5">
                     {block.lines.map((line, lineIdx) => (
                       <div
@@ -645,35 +595,41 @@ export function KaraokeView({
                 </>
               )
 
-              if (isTimed) {
-                return (
-                  <button
-                    key={block.id}
-                    ref={(el) =>
-                      registerTarget(`seg-${block.segmentIndex}`, el)
-                    }
-                    type="button"
-                    data-karaoke-block={block.segmentIndex}
-                    data-karaoke-active={isActive ? '' : undefined}
-                    data-karaoke-upcoming={isUpcoming ? '' : undefined}
-                    aria-current={isActive ? 'true' : undefined}
-                    onClick={() =>
-                      handleSelectBlock(block.segmentIndex, block.startMs)
-                    }
-                    className={blockClassName}
-                  >
-                    {content}
-                  </button>
-                )
-              }
-
-              return (
+              const lyric = isTimed ? (
+                <button
+                  key={block.id}
+                  ref={
+                    block.startsSegment
+                      ? (el) => registerTarget(`seg-${block.segmentIndex}`, el)
+                      : undefined
+                  }
+                  type="button"
+                  data-karaoke-block={block.segmentIndex}
+                  data-karaoke-active={isActive ? '' : undefined}
+                  aria-current={isActive ? 'true' : undefined}
+                  onClick={() => handleSelectBlock(block.segmentIndex)}
+                  className={blockClassName}
+                >
+                  {content}
+                </button>
+              ) : (
                 <div
                   key={block.id}
                   data-karaoke-block="-1"
                   className={blockClassName}
                 >
                   {content}
+                </div>
+              )
+
+              if (!timingEdit) return lyric
+              return (
+                <div key={block.id} className="flex w-full flex-col">
+                  {lyric}
+                  <LineTimingControls
+                    block={block}
+                    syncOffsetMs={syncOffsetMs}
+                  />
                 </div>
               )
             })

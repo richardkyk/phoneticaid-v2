@@ -167,6 +167,7 @@ function DesktopQuickActions() {
   const karaokeActive = useKaraokeStore(
     (state) => state.active && state.projectId === activeId,
   )
+  const timingEdit = useKaraokeStore((state) => state.timingEdit)
   const pastLength = useHistoryStore((state) => state.past.length)
   const futureLength = useHistoryStore((state) => state.future.length)
   const activeStyle = useActiveTextStyle()
@@ -218,7 +219,7 @@ function DesktopQuickActions() {
 
   return (
     <>
-      {!karaokeActive && (
+      {(!karaokeActive || timingEdit) && (
         <>
           <Button
             variant="ghost"
@@ -244,6 +245,10 @@ function DesktopQuickActions() {
           >
             <RedoIcon />
           </Button>
+        </>
+      )}
+      {!karaokeActive && (
+        <>
           <Button
             variant="ghost"
             size="icon-sm"
@@ -435,8 +440,10 @@ function MobileQuickActions() {
   const focused = useCursorStore((state) => state.focused)
   const pastLength = useHistoryStore((state) => state.past.length)
   const futureLength = useHistoryStore((state) => state.future.length)
-  const showUndoRedo =
-    !karaokeActive && (focused || pastLength > 0 || futureLength > 0)
+  const timingEdit = useKaraokeStore((state) => state.timingEdit)
+  const showUndoRedo = karaokeActive
+    ? timingEdit
+    : focused || pastLength > 0 || futureLength > 0
   const showPinyin = useDocumentStore((state) => state.showPinyin)
   const pinyinMode = useDocumentStore((state) => state.pinyinMode)
   const peeking = useRevealStore((state) => state.peeking)

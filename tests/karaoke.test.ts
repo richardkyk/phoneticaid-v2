@@ -12,16 +12,13 @@ import {
   KARAOKE_CLOCK_BACKWARD_JITTER_MS,
   KARAOKE_CLOCK_MAX_EXTRAPOLATION_MS,
   KARAOKE_HIGHLIGHT_LEAD_MS,
-  KARAOKE_INTERLUDE_MIN_MS,
   KARAOKE_PLAYBACK_RATES,
   KARAOKE_SEEK_GUARD_MS,
   KARAOKE_SYNC_OFFSET_LIMIT_MS,
-  KARAOKE_UPCOMING_CUE_MS,
   KARAOKE_ZOOM_LEVELS,
   MAX_KARAOKE_ZOOM,
   MIN_KARAOKE_ZOOM,
   buildKaraokeBlocks,
-  buildKaraokeTimeline,
   canUseKaraoke,
   clampKaraokeZoom,
   clampSyncOffsetMs,
@@ -31,8 +28,6 @@ import {
   findSegmentIndexAtChar,
   formatPlaybackTime,
   formatSyncOffset,
-  getKaraokePlaybackCue,
-  interludeProgress,
   karaokeHighlightTimeMs,
   nextPlaybackRate,
   reanchorPlaybackClock,
@@ -40,7 +35,10 @@ import {
   segmentSeekMs,
   stepKaraokeZoom,
   stepPlaybackClock,
+  segmentEndMs,
+  setLineStartMs,
   shiftSegmentsForEdit,
+  typicalLineMs,
 } from '@/lib/karaoke'
 import { buildLayout } from '@/lib/layout'
 import { createPieceTable, getText } from '@/lib/piece-table'
@@ -49,6 +47,7 @@ import {
   defaultDocumentState,
   useDocumentStore,
 } from '@/lib/stores/document-store'
+import { useHistoryStore } from '@/lib/stores/history-store'
 import { useKaraokeStore } from '@/lib/stores/karaoke-store'
 import { useProjectsStore } from '@/lib/stores/projects-store'
 import type { Project } from '@/lib/stores/projects-store'
@@ -99,46 +98,37 @@ describe('canUseKaraoke', () => {
 })
 
 describe('findActiveSegmentIndex', () => {
+  // starts every 3s, then a long break before the last line
   const segments: Array<TranscriptSegment> = [
-    { startMs: 1000, endMs: 3000, charStart: 0, charEnd: 4 },
-    // 150ms gap (< 200ms) -> holds segment 0
-    { startMs: 3150, endMs: 5000, charStart: 5, charEnd: 9 },
-    // 200ms gap (not < 200ms) -> returns -1 inside gap
-    { startMs: 5200, endMs: 7000, charStart: 10, charEnd: 14 },
-    // 1500ms gap -> returns -1 inside gap
-    { startMs: 8500, endMs: 10000, charStart: 15, charEnd: 19 },
+    { startMs: 1000, endMs: 0, charStart: 0, charEnd: 4 },
+    { startMs: 4000, endMs: 0, charStart: 5, charEnd: 9 },
+    { startMs: 7000, endMs: 0, charStart: 10, charEnd: 14 },
+    { startMs: 20000, endMs: 0, charStart: 15, charEnd: 19 },
   ]
 
   it('returns -1 for empty segments, negative time, or before first segment', () => {
     expect(findActiveSegmentIndex([], 500)).toBe(-1)
     expect(findActiveSegmentIndex(segments, -100)).toBe(-1)
     expect(findActiveSegmentIndex(segments, Number.NaN)).toBe(-1)
-    expect(findActiveSegmentIndex(segments, 0)).toBe(-1)
     expect(findActiveSegmentIndex(segments, 999)).toBe(-1)
   })
 
-  it('matches inclusive startMs and exclusive endMs', () => {
+  it('keeps a line lit until the next line starts, ignoring stored end times', () => {
     expect(findActiveSegmentIndex(segments, 1000)).toBe(0)
-    expect(findActiveSegmentIndex(segments, 2500)).toBe(0)
-    expect(findActiveSegmentIndex(segments, 3150)).toBe(1)
-    expect(findActiveSegmentIndex(segments, 4999)).toBe(1)
-    expect(findActiveSegmentIndex(segments, 8500)).toBe(3)
-    expect(findActiveSegmentIndex(segments, 9999)).toBe(3)
+    expect(findActiveSegmentIndex(segments, 3999)).toBe(0)
+    expect(findActiveSegmentIndex(segments, 4000)).toBe(1)
+    expect(findActiveSegmentIndex(segments, 6999)).toBe(1)
   })
 
-  it('holds the previous segment across a tiny gap under 200ms', () => {
-    expect(findActiveSegmentIndex(segments, 3000)).toBe(0)
-    expect(findActiveSegmentIndex(segments, 3100)).toBe(0)
-    expect(findActiveSegmentIndex(segments, 3149)).toBe(0)
-  })
-
-  it('returns -1 inside gaps of 200ms or longer and after the last segment', () => {
-    expect(findActiveSegmentIndex(segments, 5000)).toBe(-1)
-    expect(findActiveSegmentIndex(segments, 5199)).toBe(-1)
-    expect(findActiveSegmentIndex(segments, 7000)).toBe(-1)
-    expect(findActiveSegmentIndex(segments, 7800)).toBe(-1)
-    expect(findActiveSegmentIndex(segments, 10000)).toBe(-1)
-    expect(findActiveSegmentIndex(segments, 15000)).toBe(-1)
+  it('turns a line off after 1.5x the typical spacing when a break follows', () => {
+    expect(typicalLineMs(segments)).toBe(3000)
+    expect(segmentEndMs(segments, 2)).toBe(11500)
+    expect(findActiveSegmentIndex(segments, 11499)).toBe(2)
+    expect(findActiveSegmentIndex(segments, 11500)).toBe(-1)
+    expect(findActiveSegmentIndex(segments, 19999)).toBe(-1)
+    expect(findActiveSegmentIndex(segments, 20000)).toBe(3)
+    expect(findActiveSegmentIndex(segments, 24499)).toBe(3)
+    expect(findActiveSegmentIndex(segments, 24500)).toBe(-1)
   })
 })
 
@@ -606,16 +596,6 @@ describe('buildKaraokeBlocks and KaraokeView', () => {
     ])
   })
 
-  it('marks stanza breaks on 3s+ pauses even without double newlines', () => {
-    const text = '第一句\n第二句'
-    const segments: Array<TranscriptSegment> = [
-      { startMs: 0, endMs: 2000, charStart: 0, charEnd: 3 },
-      { startMs: 5500, endMs: 8000, charStart: 4, charEnd: 7 },
-    ]
-    const blocks = buildKaraokeBlocks(text, segments)
-    expect(blocks[1].hasStanzaBreakBefore).toBe(true)
-  })
-
   it('falls back to centered line blocks for untimed transcripts', () => {
     const blocks = buildKaraokeBlocks('第一行\n\n第二行', undefined)
     expect(blocks).toHaveLength(2)
@@ -1031,103 +1011,6 @@ describe('buildKaraokeBlocks and KaraokeView', () => {
     }
   })
 
-  it('builds karaoke timelines with intro/mid interludes, computes interlude progress, and resolves upcoming cues', () => {
-    expect(KARAOKE_INTERLUDE_MIN_MS).toBe(3000)
-    expect(KARAOKE_UPCOMING_CUE_MS).toBe(2000)
-
-    const text = '第一句\n第二句\n第三句'
-    const segments: Array<TranscriptSegment> = [
-      // 4500ms intro >= 3000ms -> intro interlude
-      { startMs: 4500, endMs: 7000, charStart: 0, charEnd: 3 },
-      // 2500ms gap < 3000ms -> no interlude
-      { startMs: 9500, endMs: 12000, charStart: 4, charEnd: 7 },
-      // 6000ms gap >= 3000ms -> mid-song interlude
-      { startMs: 18000, endMs: 21000, charStart: 8, charEnd: 11 },
-    ]
-    const timeline = buildKaraokeTimeline(text, segments)
-
-    expect(timeline.map((item) => `${item.kind}:${item.id}`)).toEqual([
-      'interlude:interlude-intro',
-      'lyric:seg-0',
-      'lyric:seg-1',
-      'interlude:interlude-1-2',
-      'lyric:seg-2',
-    ])
-    expect(timeline[0]).toEqual({
-      kind: 'interlude',
-      id: 'interlude-intro',
-      startMs: 0,
-      endMs: 4500,
-      nextSegmentIndex: 0,
-    })
-    expect(timeline[3]).toEqual({
-      kind: 'interlude',
-      id: 'interlude-1-2',
-      startMs: 12000,
-      endMs: 18000,
-      nextSegmentIndex: 2,
-    })
-
-    // Untimed fallback produces only lyric items
-    const untimed = buildKaraokeTimeline('第一行\n\n第二行', undefined)
-    expect(untimed.every((item) => item.kind === 'lyric')).toBe(true)
-    expect(untimed).toHaveLength(2)
-
-    // Interlude progress clamping and edge cases
-    expect(interludeProgress(12000, 18000, 10000)).toBe(0)
-    expect(interludeProgress(12000, 18000, 15000)).toBe(0.5)
-    expect(interludeProgress(12000, 18000, 20000)).toBe(1)
-    expect(interludeProgress(5000, 5000, 5000)).toBe(0)
-    expect(interludeProgress(0, 3000, Number.NaN)).toBe(0)
-
-    // Active lyric clears interlude and upcoming cue
-    expect(getKaraokePlaybackCue(timeline, 5000, 0)).toEqual({
-      activeSegmentIndex: 0,
-      activeInterludeId: null,
-      upcomingSegmentIndex: -1,
-    })
-
-    // Early in intro interlude (> 2s before seg 0): active interlude, no upcoming yet
-    expect(getKaraokePlaybackCue(timeline, 1500, -1)).toEqual({
-      activeSegmentIndex: -1,
-      activeInterludeId: 'interlude-intro',
-      upcomingSegmentIndex: -1,
-    })
-
-    // Within 2s of seg 0 during intro interlude: active interlude + upcoming cue
-    expect(getKaraokePlaybackCue(timeline, 2500, -1)).toEqual({
-      activeSegmentIndex: -1,
-      activeInterludeId: 'interlude-intro',
-      upcomingSegmentIndex: 0,
-    })
-
-    // Inside sub-3s gap (no interlude), within 2s of seg 1: upcoming cue without interlude
-    expect(getKaraokePlaybackCue(timeline, 8000, -1)).toEqual({
-      activeSegmentIndex: -1,
-      activeInterludeId: null,
-      upcomingSegmentIndex: 1,
-    })
-
-    // Mid-song interlude transitions into upcoming cue for seg 2
-    expect(getKaraokePlaybackCue(timeline, 13000, -1)).toEqual({
-      activeSegmentIndex: -1,
-      activeInterludeId: 'interlude-1-2',
-      upcomingSegmentIndex: -1,
-    })
-    expect(getKaraokePlaybackCue(timeline, 16500, -1)).toEqual({
-      activeSegmentIndex: -1,
-      activeInterludeId: 'interlude-1-2',
-      upcomingSegmentIndex: 2,
-    })
-
-    // Negative / invalid highlight time returns empty cue
-    expect(getKaraokePlaybackCue(timeline, -10, -1)).toEqual({
-      activeSegmentIndex: -1,
-      activeInterludeId: null,
-      upcomingSegmentIndex: -1,
-    })
-  })
-
   it('preserves hidden pinyin geometry with invisible + aria-hidden and reveals cleanly on peek', () => {
     const text = '你好，世界'
     const segments: Array<TranscriptSegment> = [
@@ -1391,123 +1274,6 @@ describe('buildKaraokeBlocks and KaraokeView', () => {
       expect(gStart.defaultPrevented).toBe(true)
       expect(gChange.defaultPrevented).toBe(true)
       expect(useKaraokeStore.getState().zoom).toBe(1.25)
-    } finally {
-      act(() => root.unmount())
-      host.remove()
-    }
-  })
-
-  it('renders musical-note interludes, animates progress dots, seeks on click, and shows upcoming-line cue', () => {
-    const text = '第一句\n第二句'
-    const segments: Array<TranscriptSegment> = [
-      { startMs: 4000, endMs: 7000, charStart: 0, charEnd: 3 },
-      { startMs: 13000, endMs: 16000, charStart: 4, charEnd: 7 },
-    ]
-    const project: Project = {
-      ...makeProject('p-interlude', youtubeSource(segments)),
-      pt: createPieceTable(text),
-    }
-    useProjectsStore.setState({ projects: [project], activeId: 'p-interlude' })
-    useKaraokeStore.getState().enter('p-interlude')
-    useKaraokeStore.getState().setAutoFollow(false)
-    useKaraokeStore.getState().setPlaybackState({ currentMs: 0 })
-
-    const host = document.createElement('div')
-    document.body.appendChild(host)
-    const root = createRoot(host)
-    const doc = useDocumentStore.getState()
-    const analysis = getAnalysis(project.pt, undefined)
-
-    try {
-      act(() => {
-        root.render(
-          createElement(KaraokeView, {
-            project,
-            document: doc,
-            analysis,
-            display: null,
-            activeSegmentIndex: -1,
-          }),
-        )
-      })
-
-      const introBtn = host.querySelector<HTMLButtonElement>(
-        '[data-karaoke-interlude="interlude-intro"]',
-      )!
-      const midBtn = host.querySelector<HTMLButtonElement>(
-        '[data-karaoke-interlude="interlude-0-1"]',
-      )!
-      const block0 = host.querySelector<HTMLButtonElement>(
-        '[data-karaoke-block="0"]',
-      )!
-      const block1 = host.querySelector<HTMLButtonElement>(
-        '[data-karaoke-block="1"]',
-      )!
-
-      expect(introBtn).not.toBeNull()
-      expect(midBtn).not.toBeNull()
-      // Lyric preceded by an interlude omits stanza break top margin
-      expect(block1.className).not.toContain('mt-6')
-
-      // At 0ms (highlight 150ms): intro interlude is active, block 0 is > 2s away (not upcoming yet)
-      expect(introBtn.hasAttribute('data-karaoke-interlude-active')).toBe(true)
-      expect(midBtn.hasAttribute('data-karaoke-interlude-active')).toBe(false)
-      expect(block0.hasAttribute('data-karaoke-upcoming')).toBe(false)
-      expect(introBtn.querySelectorAll('[data-filled]').length).toBe(1)
-
-      // At 2500ms (highlight 2650ms): 1350ms before seg 0 -> block 0 shows upcoming cue, 2 dots filled
-      act(() => {
-        useKaraokeStore.getState().setPlaybackState({ currentMs: 2500 })
-      })
-      expect(introBtn.hasAttribute('data-karaoke-interlude-active')).toBe(true)
-      expect(introBtn.querySelectorAll('[data-filled]').length).toBe(2)
-      expect(block0.hasAttribute('data-karaoke-upcoming')).toBe(true)
-      expect(block0.textContent).toContain('Up next')
-
-      // Clicking the mid-song interlude seeks to its startMs (7000ms) and enables autoFollow
-      midBtn.getBoundingClientRect = () =>
-        ({
-          top: 800,
-          bottom: 840,
-          left: 0,
-          right: 200,
-          width: 200,
-          height: 40,
-        }) as DOMRect
-      scrollToSpy.mockClear()
-      act(() => {
-        midBtn.click()
-      })
-      expect(useKaraokeStore.getState().currentMs).toBe(7000)
-      expect(useKaraokeStore.getState().autoFollow).toBe(true)
-      expect(midBtn.hasAttribute('data-karaoke-interlude-active')).toBe(true)
-      expect(scrollToSpy).toHaveBeenCalledWith(
-        expect.objectContaining({ behavior: 'smooth' }),
-      )
-
-      // Near end of mid-song interlude (11500ms -> highlight 11650ms -> progress 0.775):
-      // all 3 dots filled and block 1 shows upcoming cue
-      act(() => {
-        useKaraokeStore.getState().setPlaybackState({ currentMs: 11500 })
-      })
-      expect(midBtn.querySelectorAll('[data-filled]').length).toBe(3)
-      expect(block1.hasAttribute('data-karaoke-upcoming')).toBe(true)
-
-      // Once block 1 activates, interlude and upcoming cue clear
-      act(() => {
-        root.render(
-          createElement(KaraokeView, {
-            project,
-            document: doc,
-            analysis,
-            display: null,
-            activeSegmentIndex: 1,
-          }),
-        )
-      })
-      expect(midBtn.hasAttribute('data-karaoke-interlude-active')).toBe(false)
-      expect(block1.hasAttribute('data-karaoke-upcoming')).toBe(false)
-      expect(block1.hasAttribute('data-karaoke-active')).toBe(true)
     } finally {
       act(() => root.unmount())
       host.remove()
@@ -1972,14 +1738,14 @@ describe('KaraokePlayer and Document sync integration', () => {
       expect(useKaraokeStore.getState().seekRequest?.ms).toBe(3800)
       expect(yt.seekTo).toHaveBeenLastCalledWith(3.8, true)
 
-      // Looping segment 0 loops at shifted end (3000 - 200 = 2800ms) back to shifted start (1000 - 200 = 800ms)
+      // Looping segment 0 loops where segment 1 starts, shifted (4000 - 200 = 3800ms), back to shifted start (1000 - 200 = 800ms)
       act(() => {
         useKaraokeStore.getState().setLoopSegmentIndex(0)
-        yt.setTimeSec(2.75)
+        yt.setTimeSec(3.75)
         yt.emitState(1)
       })
       yt.seekTo.mockClear()
-      runFrame(60) // interpolated to 2810ms >= 2800ms
+      runFrame(60) // interpolated to 3810ms >= 3800ms
       expect(yt.seekTo).toHaveBeenCalledWith(0.8, true)
       expect(useKaraokeStore.getState().currentMs).toBe(800)
 
@@ -2254,10 +2020,10 @@ describe('shiftSegmentsForEdit', () => {
     ])
   })
 
-  it('collapses a segment whose text is deleted without moving its neighbours out of order', () => {
+  it('drops a segment whose text is all deleted', () => {
     expect(
       shiftSegmentsForEdit([seg(0, 3), seg(4, 7), seg(8, 10)], 3, 5, 0),
-    ).toEqual([seg(0, 3), seg(3, 3), seg(3, 5)])
+    ).toEqual([seg(0, 3), seg(3, 5)])
   })
 
   it('moves later segments when a selection is replaced', () => {
@@ -2265,5 +2031,175 @@ describe('shiftSegmentsForEdit', () => {
       seg(0, 7),
       seg(8, 12),
     ])
+  })
+})
+
+describe('karaoke line blocks', () => {
+  const seg = (startMs: number, charStart: number, charEnd: number) => ({
+    startMs,
+    endMs: startMs,
+    charStart,
+    charEnd,
+  })
+  const textOf = (blocks: ReturnType<typeof buildKaraokeBlocks>) =>
+    blocks.map((b) => b.lines[0].map((c) => c.char).join(''))
+
+  it('shows lines no segment covers as untimed instead of hiding them', () => {
+    // a line typed after transcription sits between the two segments
+    const text = '第一句\n新的一句\n第二句'
+    const blocks = buildKaraokeBlocks(text, [seg(0, 0, 3), seg(3000, 9, 12)])
+    expect(textOf(blocks)).toEqual(['第一句', '新的一句', '第二句'])
+    expect(blocks.map((b) => b.segmentIndex)).toEqual([0, -1, 1])
+    expect(blocks.map((b) => b.startMs)).toEqual([0, null, 3000])
+  })
+
+  it('lets the later lines of a multi-line segment play with its first line', () => {
+    const text = '漁莊？\n漁莊早倒閉了'
+    const blocks = buildKaraokeBlocks(text, [seg(5000, 0, text.length)])
+    expect(blocks.map((b) => [b.segmentIndex, b.startsSegment])).toEqual([
+      [0, true],
+      [0, false],
+    ])
+  })
+
+  it('splits a line holding several speech segments into one block each', () => {
+    const blocks = buildKaraokeBlocks('你好。今天好。', [
+      seg(0, 0, 3),
+      seg(2000, 3, 7),
+    ])
+    expect(textOf(blocks)).toEqual(['你好。', '今天好。'])
+    expect(blocks.map((b) => b.startsSegment)).toEqual([true, true])
+  })
+
+  it('marks stanza breaks from blank lines only', () => {
+    const blocks = buildKaraokeBlocks('一\n二\n\n三', [
+      seg(0, 0, 1),
+      seg(60000, 2, 3),
+      seg(61000, 5, 6),
+    ])
+    expect(blocks.map((b) => b.hasStanzaBreakBefore)).toEqual([
+      false,
+      false,
+      true,
+    ])
+  })
+})
+
+describe('setLineStartMs', () => {
+  const seg = (startMs: number, charStart: number, charEnd: number) => ({
+    startMs,
+    endMs: startMs,
+    charStart,
+    charEnd,
+  })
+  const starts = (segments: Array<TranscriptSegment>) =>
+    segments.map((s) => [s.startMs, s.charStart, s.charEnd])
+
+  it('retimes the segment that starts on the line', () => {
+    const next = setLineStartMs([seg(0, 0, 3), seg(3000, 4, 7)], 4, 7, 2500)
+    expect(starts(next)).toEqual([
+      [0, 0, 3],
+      [2500, 4, 7],
+    ])
+  })
+
+  it('keeps the line between its neighbours so lines stay in order', () => {
+    const segments = [seg(1000, 0, 3), seg(3000, 4, 7), seg(6000, 8, 11)]
+    expect(setLineStartMs(segments, 4, 7, 500)[1].startMs).toBe(1100)
+    expect(setLineStartMs(segments, 4, 7, 9000)[1].startMs).toBe(5900)
+  })
+
+  it('gives an untimed line a segment of its own', () => {
+    const next = setLineStartMs([seg(0, 0, 3), seg(6000, 9, 12)], 4, 8, 3000)
+    expect(starts(next)).toEqual([
+      [0, 0, 3],
+      [3000, 4, 8],
+      [6000, 9, 12],
+    ])
+  })
+
+  it('splits a multi-line segment at the line being timed', () => {
+    const next = setLineStartMs([seg(5000, 0, 11)], 4, 11, 6500)
+    expect(starts(next)).toEqual([
+      [5000, 0, 4],
+      [6500, 4, 11],
+    ])
+  })
+})
+
+describe('KaraokeView timing edit', () => {
+  afterEach(() => {
+    useKaraokeStore.getState().exit()
+  })
+
+  it('nudges and sets line starts from the current time, undoably', () => {
+    const text = '你好世界\n今天天气很好'
+    const segments: Array<TranscriptSegment> = [
+      { startMs: 1000, endMs: 3000, charStart: 0, charEnd: 4 },
+      { startMs: 4000, endMs: 8000, charStart: 5, charEnd: 11 },
+    ]
+    const project: Project = {
+      ...makeProject('p-timing', {
+        ...youtubeSource(segments),
+        syncOffsetMs: 200,
+      }),
+      pt: createPieceTable(text),
+    }
+    useHistoryStore.setState({ past: [], future: [], inactive: {} })
+    useProjectsStore.setState({ projects: [project], activeId: 'p-timing' })
+    useKaraokeStore.getState().enter('p-timing')
+    useKaraokeStore.getState().setAutoFollow(false)
+    act(() => useKaraokeStore.getState().toggleTimingEdit())
+
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    const render = () =>
+      act(() => {
+        root.render(
+          createElement(KaraokeView, {
+            project: useProjectsStore.getState().getActiveProject(),
+            document: useDocumentStore.getState(),
+            analysis: getAnalysis(project.pt, undefined),
+            display: null,
+            activeSegmentIndex: -1,
+          }),
+        )
+      })
+    const starts = () =>
+      useProjectsStore
+        .getState()
+        .getActiveProject()
+        .source!.segments!.map((s) => s.startMs)
+    const lineButton = (line: number, label: string) =>
+      host
+        .querySelectorAll('[data-karaoke-timing]')
+        [line].querySelector<HTMLButtonElement>(
+          `button[aria-label="${label}"]`,
+        )!
+
+    render()
+    expect(
+      Array.from(host.querySelectorAll('[data-karaoke-line-start]')).map(
+        (el) => el.textContent,
+      ),
+    ).toEqual(['0:01.0', '0:04.0'])
+
+    act(() => lineButton(1, 'Start earlier').click())
+    expect(starts()).toEqual([1000, 3900])
+
+    // "Now" at 5.0s playback with a +0.2s offset means the line starts at 4.8s
+    useKaraokeStore.setState({ currentMs: 5000 })
+    render()
+    act(() => lineButton(1, 'Start this line now').click())
+    expect(starts()).toEqual([1000, 4800])
+
+    act(() => useHistoryStore.getState().undo())
+    expect(starts()).toEqual([1000, 3900])
+    act(() => useHistoryStore.getState().undo())
+    expect(starts()).toEqual([1000, 4000])
+
+    act(() => root.unmount())
+    host.remove()
   })
 })

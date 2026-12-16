@@ -1,7 +1,13 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { canUseKaraoke, clampKaraokeZoom, stepKaraokeZoom } from '../karaoke'
+import {
+  canUseKaraoke,
+  clampKaraokeZoom,
+  setLineStartMs,
+  stepKaraokeZoom,
+} from '../karaoke'
 import type { KaraokePlaybackRate } from '../karaoke'
+import { useHistoryStore } from './history-store'
 import { useProjectsStore } from './projects-store'
 
 export interface KaraokeSeekRequest {
@@ -20,6 +26,7 @@ interface KaraokeState {
   autoFollow: boolean
   videoVisible: boolean
   zoom: number
+  timingEdit: boolean
   seekRequest: KaraokeSeekRequest | null
   playToggleSeq: number
 
@@ -34,6 +41,7 @@ interface KaraokeState {
   setAutoFollow: (enabled: boolean) => void
   toggleAutoFollow: () => void
   toggleVideoVisible: () => void
+  toggleTimingEdit: () => void
   setZoom: (zoom: number) => void
   zoomIn: () => void
   zoomOut: () => void
@@ -57,6 +65,7 @@ export const useKaraokeStore = create<KaraokeState>()(
       autoFollow: true,
       videoVisible: true,
       zoom: 1,
+      timingEdit: false,
       seekRequest: null,
       playToggleSeq: 0,
 
@@ -69,6 +78,7 @@ export const useKaraokeStore = create<KaraokeState>()(
           durationMs: 0,
           loopSegmentIndex: null,
           autoFollow: true,
+          timingEdit: false,
           seekRequest: null,
         }),
 
@@ -80,6 +90,7 @@ export const useKaraokeStore = create<KaraokeState>()(
           currentMs: 0,
           durationMs: 0,
           loopSegmentIndex: null,
+          timingEdit: false,
           seekRequest: null,
         }),
 
@@ -116,6 +127,9 @@ export const useKaraokeStore = create<KaraokeState>()(
 
       toggleVideoVisible: () =>
         set((state) => ({ videoVisible: !state.videoVisible })),
+
+      toggleTimingEdit: () =>
+        set((state) => ({ timingEdit: !state.timingEdit })),
 
       setZoom: (zoom) => {
         const next = clampKaraokeZoom(zoom)
@@ -160,6 +174,32 @@ export const useKaraokeStore = create<KaraokeState>()(
     },
   ),
 )
+
+// Sets when a karaoke line starts, as an undoable edit of the active
+// project's transcript segments
+export function retimeLine(
+  charStart: number,
+  charEnd: number,
+  startMs: number,
+) {
+  const projects = useProjectsStore.getState()
+  const source = projects.getActiveProject().source
+  if (!source) return
+  const before = source.segments ?? []
+  const after = setLineStartMs(before, charStart, charEnd, startMs)
+  const apply = (segments: typeof before) => {
+    const state = useProjectsStore.getState()
+    const current = state.getActiveProject().source
+    if (current)
+      state.setActiveProjectAttribute({ source: { ...current, segments } })
+  }
+
+  useHistoryStore.getState().push({
+    undo: () => apply(before),
+    redo: () => apply(after),
+  })
+  apply(after)
+}
 
 // Exit Karaoke mode if the active project changes, starts importing, or loses
 // its YouTube source.
