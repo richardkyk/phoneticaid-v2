@@ -59,6 +59,14 @@ function LineTimingControls({
 }: LineTimingControlsProps) {
   const setStart = (ms: number) =>
     retimeLine(block.charStart, block.charEnd, Math.max(0, ms))
+  // Nudges replay the line from its new start, so you hear the change
+  const nudge = (deltaMs: number) => {
+    const ms = Math.max(0, block.startMs! + deltaMs)
+    setStart(ms)
+    const karaoke = useKaraokeStore.getState()
+    karaoke.requestSeek(segmentSeekMs(ms, syncOffsetMs))
+    if (!karaoke.playing) karaoke.requestPlayToggle()
+  }
   const setToNow = () =>
     setStart(useKaraokeStore.getState().currentMs - syncOffsetMs)
   const segmentClass =
@@ -83,9 +91,9 @@ function LineTimingControls({
           <button
             type="button"
             aria-label="Start earlier"
-            title={`Start earlier (-${KARAOKE_NUDGE_MS / 1000}s)`}
+            title={`Start earlier (-${KARAOKE_NUDGE_MS / 1000}s) and replay`}
             className={cn(segmentClass, 'hover:bg-muted')}
-            onClick={() => setStart(block.startMs! - KARAOKE_NUDGE_MS)}
+            onClick={() => nudge(-KARAOKE_NUDGE_MS)}
           >
             <MinusIcon className="size-3" />
           </button>
@@ -109,9 +117,9 @@ function LineTimingControls({
           <button
             type="button"
             aria-label="Start later"
-            title={`Start later (+${KARAOKE_NUDGE_MS / 1000}s)`}
+            title={`Start later (+${KARAOKE_NUDGE_MS / 1000}s) and replay`}
             className={cn(segmentClass, 'hover:bg-muted')}
-            onClick={() => setStart(block.startMs! + KARAOKE_NUDGE_MS)}
+            onClick={() => nudge(KARAOKE_NUDGE_MS)}
           >
             <PlusIcon className="size-3" />
           </button>

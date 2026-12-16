@@ -2291,8 +2291,12 @@ describe('KaraokeView timing edit', () => {
       ),
     ).toEqual(['0:01.0', '0:04.0'])
 
+    const toggles = useKaraokeStore.getState().playToggleSeq
     act(() => lineButton(1, 'Start earlier').click())
     expect(starts()).toEqual([1000, 3900])
+    // replays from the new start, shifted by the +0.2s sync offset
+    expect(useKaraokeStore.getState().seekRequest?.ms).toBe(4100)
+    expect(useKaraokeStore.getState().playToggleSeq).toBe(toggles + 1)
 
     // "Now" at 5.0s playback with a +0.2s offset means the line starts at 4.8s
     useKaraokeStore.setState({ currentMs: 5000 })
