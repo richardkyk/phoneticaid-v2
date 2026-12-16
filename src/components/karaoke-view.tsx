@@ -374,6 +374,7 @@ export function KaraokeView({
   const lastScrolledKeyRef = useRef<string | null>(null)
   const lastZoomRef = useRef(zoom)
   const programmaticScrollUntilRef = useRef(0)
+  const pendingGlideRef = useRef(0)
   const scrollChromeRef = useRef<WindowScrollChromeState>(
     INITIAL_WINDOW_SCROLL_STATE,
   )
@@ -428,28 +429,38 @@ export function KaraokeView({
         window.scrollY + (targetCenter - visibleCenter),
       )
       if (Math.abs(desiredScrollY - window.scrollY) < 1) return
-      // A line out of view is jumped to from half a screen above it, then
+      // A line out of view is jumped to from a screen above it, then
       // glided down to: a long glide takes a while, and ending on a scroll
       // down leaves the browser's toolbar hidden
       const outOfView =
         targetRect.bottom < 0 || targetRect.top > window.innerHeight
       const runUpY =
         behavior === 'smooth' && outOfView
-          ? Math.max(0, desiredScrollY - window.innerHeight / 2)
+          ? Math.max(0, desiredScrollY - window.innerHeight)
           : null
 
+      window.cancelAnimationFrame(pendingGlideRef.current)
       programmaticScrollUntilRef.current =
         Date.now() + (behavior === 'smooth' ? 700 : 100)
-      if (typeof window.scrollTo === 'function') {
+      const scroll = (top: number, how: ScrollBehavior) => {
+        if (typeof window.scrollTo !== 'function') return
         try {
-          if (runUpY !== null) {
-            window.scrollTo({ top: runUpY, behavior: 'auto' })
-          }
-          window.scrollTo({ top: desiredScrollY, behavior })
+          window.scrollTo({ top, behavior: how })
         } catch {
           // jsdom may not implement window.scrollTo
         }
       }
+      if (runUpY === null) {
+        scroll(desiredScrollY, behavior)
+        return
+      }
+      scroll(runUpY, 'auto')
+      // once the jump has been drawn, so the glide is a scroll down of its own
+      pendingGlideRef.current = window.requestAnimationFrame(() => {
+        pendingGlideRef.current = window.requestAnimationFrame(() =>
+          scroll(desiredScrollY, behavior),
+        )
+      })
     },
     [],
   )

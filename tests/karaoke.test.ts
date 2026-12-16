@@ -904,13 +904,20 @@ describe('buildKaraokeBlocks and KaraokeView', () => {
 
       scrollToSpy.mockClear()
       // Clicking block 1 (center 940) -> desiredScrollY = 100 + (940 - 348) = 692.
-      // It's below the screen, so it jumps to half a screen above it
-      // (692 - 800 / 2) and glides down from there.
+      // It's below the screen, so it jumps to a screen above it
+      // (692 - 800) and, once that's drawn, glides down from there.
+      const frames: Array<FrameRequestCallback> = []
+      const raf = vi
+        .spyOn(window, 'requestAnimationFrame')
+        .mockImplementation((cb) => frames.push(cb))
       act(() => {
         blocks[1].click()
       })
+      expect(scrollToSpy.mock.calls).toEqual([[{ top: 0, behavior: 'auto' }]])
+      while (frames.length) frames.shift()!(0)
+      raf.mockRestore()
       expect(scrollToSpy.mock.calls).toEqual([
-        [{ top: 292, behavior: 'auto' }],
+        [{ top: 0, behavior: 'auto' }],
         [{ top: 692, behavior: 'smooth' }],
       ])
     } finally {
