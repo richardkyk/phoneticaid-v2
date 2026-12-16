@@ -40,22 +40,36 @@ type GestureEvent = UIEvent & {
 interface LineTimingControlsProps {
   block: KaraokeLyricBlock
   syncOffsetMs: number
+  isActive: boolean
 }
 
-// Shown under each line while editing timing. Times are segment times, so
-// "now" removes the sync offset that playback adds.
-function LineTimingControls({ block, syncOffsetMs }: LineTimingControlsProps) {
+// A pill docked on the line's bottom edge while editing timing. It stays
+// hidden until the line is hovered or focused, since a start only makes sense
+// to change while listening; touch screens show it on the playing line.
+// Times are segment times, so "now" removes the sync offset playback adds.
+function LineTimingControls({
+  block,
+  syncOffsetMs,
+  isActive,
+}: LineTimingControlsProps) {
   const setStart = (ms: number) =>
     retimeLine(block.charStart, block.charEnd, Math.max(0, ms))
   const setToNow = () =>
     setStart(useKaraokeStore.getState().currentMs - syncOffsetMs)
-  const buttonClass =
-    'inline-flex h-7 items-center gap-1 rounded-full border border-border bg-background px-2.5 text-xs font-medium tabular-nums hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]'
+  const segmentClass =
+    'inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-[11px] font-medium tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]'
+  const separator = <span aria-hidden="true" className="h-3.5 w-px bg-border" />
 
   return (
     <div
       data-karaoke-timing={block.charStart}
-      className="-mt-1 mb-1 flex items-center justify-center gap-1.5"
+      className={cn(
+        'pointer-events-none absolute bottom-3 left-1/2 z-10 flex -translate-x-1/2 translate-y-1/2 items-center gap-0.5 rounded-full border bg-background p-0.5 opacity-0 shadow-sm transition-opacity duration-150',
+        'group-hover/timing:pointer-events-auto group-hover/timing:opacity-100 group-focus-within/timing:pointer-events-auto group-focus-within/timing:opacity-100',
+        isActive
+          ? 'border-[var(--brand)]/30 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100'
+          : 'border-border',
+      )}
     >
       {block.startMs !== null ? (
         <>
@@ -63,29 +77,31 @@ function LineTimingControls({ block, syncOffsetMs }: LineTimingControlsProps) {
             type="button"
             aria-label="Start earlier"
             title={`Start earlier (-${KARAOKE_NUDGE_MS / 1000}s)`}
-            className={buttonClass}
+            className={cn(segmentClass, 'hover:bg-muted')}
             onClick={() => setStart(block.startMs! - KARAOKE_NUDGE_MS)}
           >
             <MinusIcon className="size-3" />
           </button>
+          {separator}
           <span
             data-karaoke-line-start=""
-            className="min-w-14 text-center text-xs font-medium tabular-nums"
+            className="min-w-14 px-1.5 text-center text-[11px] font-semibold tabular-nums"
           >
             {formatLineTime(block.startMs)}
           </span>
+          {separator}
           <button
             type="button"
             aria-label="Start later"
             title={`Start later (+${KARAOKE_NUDGE_MS / 1000}s)`}
-            className={buttonClass}
+            className={cn(segmentClass, 'hover:bg-muted')}
             onClick={() => setStart(block.startMs! + KARAOKE_NUDGE_MS)}
           >
             <PlusIcon className="size-3" />
           </button>
         </>
       ) : (
-        <span className="text-xs text-muted-foreground">
+        <span className="px-2.5 text-[11px] whitespace-nowrap text-muted-foreground">
           {block.segmentIndex >= 0 ? 'Plays with the line above' : 'Untimed'}
         </span>
       )}
@@ -93,11 +109,14 @@ function LineTimingControls({ block, syncOffsetMs }: LineTimingControlsProps) {
         type="button"
         aria-label="Start this line now"
         title="Start this line at the current playback time"
-        className={cn(buttonClass, 'text-[var(--brand)]')}
+        className={cn(
+          segmentClass,
+          'bg-[var(--brand)] whitespace-nowrap text-white hover:bg-[var(--brand)]/90',
+        )}
         onClick={setToNow}
       >
         <TimerIcon className="size-3" />
-        Now
+        Set to now
       </button>
     </div>
   )
@@ -666,11 +685,15 @@ export function KaraokeView({
               )
 
               const row = timingEdit ? (
-                <div key={block.id} className="flex w-full flex-col">
+                <div
+                  key={block.id}
+                  className="group/timing relative flex w-full flex-col pb-3"
+                >
                   {lyric}
                   <LineTimingControls
                     block={block}
                     syncOffsetMs={syncOffsetMs}
+                    isActive={isActive}
                   />
                 </div>
               ) : (
