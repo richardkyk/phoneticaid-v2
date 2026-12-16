@@ -28,6 +28,8 @@ import {
   findActiveSegmentIndex,
   karaokeBreaks,
   findSegmentIndexAtChar,
+  orderedSegmentIndices,
+  outOfOrderSegments,
   formatPlaybackTime,
   formatSyncOffset,
   karaokeHighlightTimeMs,
@@ -2173,10 +2175,14 @@ describe('setLineStartMs', () => {
     ])
   })
 
-  it('keeps the line between its neighbours so lines stay in order', () => {
+  it('keeps a time out of order with its neighbours without moving them', () => {
     const segments = [seg(1000, 0, 3), seg(3000, 4, 7), seg(6000, 8, 11)]
-    expect(setLineStartMs(segments, 4, 7, 500)[1].startMs).toBe(1100)
-    expect(setLineStartMs(segments, 4, 7, 9000)[1].startMs).toBe(5900)
+    expect(starts(setLineStartMs(segments, 4, 7, 9000))).toEqual([
+      [1000, 0, 3],
+      [9000, 4, 7],
+      [6000, 8, 11],
+    ])
+    expect(setLineStartMs(segments, 4, 7, -50)[1].startMs).toBe(0)
   })
 
   it('gives an untimed line a segment of its own', () => {
@@ -2194,6 +2200,36 @@ describe('setLineStartMs', () => {
       [5000, 0, 4],
       [6500, 4, 11],
     ])
+  })
+})
+
+describe('out-of-order line times', () => {
+  const at = (...startsMs: Array<number>): Array<TranscriptSegment> =>
+    startsMs.map((startMs, i) => ({
+      startMs,
+      endMs: 0,
+      charStart: i * 4,
+      charEnd: i * 4 + 3,
+    }))
+
+  it('flags only the line that is out of place', () => {
+    // line 1 set far too late
+    expect([...outOfOrderSegments(at(1000, 90000, 7000, 10000))]).toEqual([1])
+    // line 2 set far too early
+    expect([...outOfOrderSegments(at(1000, 4000, 500, 10000))]).toEqual([2])
+    // equal starts: one of the pair is flagged
+    expect(outOfOrderSegments(at(1000, 4000, 4000, 10000)).size).toBe(1)
+    expect(outOfOrderSegments(at(1000, 4000, 7000)).size).toBe(0)
+  })
+
+  it('skips a flagged line during playback and timing', () => {
+    const segments = at(1000, 90000, 7000, 10000)
+    expect(orderedSegmentIndices(segments)).toEqual([0, 2, 3])
+    expect(findActiveSegmentIndex(segments, 5000)).toBe(0)
+    expect(findActiveSegmentIndex(segments, 7000)).toBe(2)
+    expect(findActiveSegmentIndex(segments, 95000)).toBe(3)
+    expect(typicalLineMs(segments)).toBe(6000)
+    expect(segmentEndMs(segments, 0)).toBe(7000)
   })
 })
 
@@ -2264,6 +2300,22 @@ describe('KaraokeView timing edit', () => {
     act(() => lineButton(1, 'Start this line now').click())
     expect(starts()).toEqual([1000, 4800])
 
+    const flagged = () =>
+      Array.from(host.querySelectorAll('[data-karaoke-line-start]')).map((el) =>
+        el.hasAttribute('data-karaoke-out-of-order'),
+      )
+    expect(flagged()).toEqual([false, false])
+
+    // "Now" before the line above is allowed but flags the line
+    useKaraokeStore.setState({ currentMs: 700 })
+    render()
+    act(() => lineButton(1, 'Start this line now').click())
+    expect(starts()).toEqual([1000, 500])
+    render()
+    expect(flagged()).toEqual([false, true])
+
+    act(() => useHistoryStore.getState().undo())
+    expect(starts()).toEqual([1000, 4800])
     act(() => useHistoryStore.getState().undo())
     expect(starts()).toEqual([1000, 3900])
     act(() => useHistoryStore.getState().undo())

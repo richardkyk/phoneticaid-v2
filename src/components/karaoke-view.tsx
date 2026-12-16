@@ -10,6 +10,7 @@ import {
   clampSyncOffsetMs,
   formatLineTime,
   karaokeBreaks,
+  outOfOrderSegments,
   segmentSeekMs,
 } from '@/lib/karaoke'
 import type { KaraokeLyricBlock } from '@/lib/karaoke'
@@ -41,16 +42,20 @@ interface LineTimingControlsProps {
   block: KaraokeLyricBlock
   syncOffsetMs: number
   isActive: boolean
+  // the start falls outside the lines around it, so the line is skipped
+  outOfOrder: boolean
 }
 
 // A pill docked on the line's bottom edge while editing timing. It stays
 // hidden until the line is hovered or focused, since a start only makes sense
-// to change while listening; touch screens show it on the playing line.
+// to change while listening; touch screens show it on the playing line. A
+// line timed out of order keeps it showing, in red, until fixed.
 // Times are segment times, so "now" removes the sync offset playback adds.
 function LineTimingControls({
   block,
   syncOffsetMs,
   isActive,
+  outOfOrder,
 }: LineTimingControlsProps) {
   const setStart = (ms: number) =>
     retimeLine(block.charStart, block.charEnd, Math.max(0, ms))
@@ -66,9 +71,11 @@ function LineTimingControls({
       className={cn(
         'pointer-events-none absolute bottom-3 left-1/2 z-10 flex -translate-x-1/2 translate-y-1/2 items-center gap-0.5 rounded-full border bg-background p-0.5 opacity-0 shadow-sm transition-opacity duration-150',
         'group-hover/timing:pointer-events-auto group-hover/timing:opacity-100 group-focus-within/timing:pointer-events-auto group-focus-within/timing:opacity-100',
-        isActive
-          ? 'border-[var(--brand)]/30 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100'
-          : 'border-border',
+        outOfOrder
+          ? 'pointer-events-auto border-destructive/50 opacity-100'
+          : isActive
+            ? 'border-[var(--brand)]/30 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100'
+            : 'border-border',
       )}
     >
       {block.startMs !== null ? (
@@ -85,7 +92,16 @@ function LineTimingControls({
           {separator}
           <span
             data-karaoke-line-start=""
-            className="min-w-14 px-1.5 text-center text-[11px] font-semibold tabular-nums"
+            data-karaoke-out-of-order={outOfOrder ? '' : undefined}
+            title={
+              outOfOrder
+                ? 'Out of order with the lines around it: skipped until fixed'
+                : undefined
+            }
+            className={cn(
+              'min-w-14 px-1.5 text-center text-[11px] font-semibold tabular-nums',
+              outOfOrder && 'text-destructive',
+            )}
           >
             {formatLineTime(block.startMs)}
           </span>
@@ -156,6 +172,10 @@ export function KaraokeView({
   const blocks = useMemo(
     () => buildKaraokeBlocks(text, segments),
     [text, segments],
+  )
+  const outOfOrder = useMemo(
+    () => outOfOrderSegments(segments ?? []),
+    [segments],
   )
   // the lines followed by a break (-1 for the intro), keyed to the break start
   const breakStarts = useMemo(
@@ -694,6 +714,9 @@ export function KaraokeView({
                     block={block}
                     syncOffsetMs={syncOffsetMs}
                     isActive={isActive}
+                    outOfOrder={
+                      block.startsSegment && outOfOrder.has(block.segmentIndex)
+                    }
                   />
                 </div>
               ) : (

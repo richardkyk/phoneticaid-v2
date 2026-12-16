@@ -56,8 +56,6 @@ export interface KaraokeLyricBlock {
 }
 
 const INTER_SEGMENT_SNAP_CHARS = 4
-// Lines keep at least this far apart when retimed, so they stay in order
-export const KARAOKE_MIN_LINE_GAP_MS = 100
 export const KARAOKE_NUDGE_MS = 100
 const DEFAULT_LINE_MS = 4000
 // A line counts as sung for at most this multiple of the song's typical
@@ -76,6 +74,52 @@ export function canUseKaraoke(
   )
 }
 
+const orderCache = new WeakMap<
+  ReadonlyArray<TranscriptSegment>,
+  Array<number>
+>()
+
+// The lines that play, in order: the longest run of lines whose starts rise
+// through the song. Any other line was timed out of order and is skipped
+// until fixed, so one bad time never knocks the lines around it out.
+export function orderedSegmentIndices(
+  segments: ReadonlyArray<TranscriptSegment>,
+): Array<number> {
+  const cached = orderCache.get(segments)
+  if (cached) return cached
+  // run[i]: the longest rising run ending at line i, back[i] the line before
+  // it. Ties keep the earlier lines, so the later line is the one flagged.
+  const run = new Array<number>(segments.length).fill(1)
+  const back = new Array<number>(segments.length).fill(-1)
+  let end = -1
+  for (let i = 0; i < segments.length; i++) {
+    for (let j = 0; j < i; j++) {
+      if (segments[j].startMs < segments[i].startMs && run[j] + 1 > run[i]) {
+        run[i] = run[j] + 1
+        back[i] = j
+      }
+    }
+    if (end === -1 || run[i] > run[end]) end = i
+  }
+  const order: Array<number> = []
+  for (let i = end; i >= 0; i = back[i]) order.push(i)
+  order.reverse()
+  orderCache.set(segments, order)
+  return order
+}
+
+// Lines whose start sits outside the times of the lines around them
+export function outOfOrderSegments(
+  segments: ReadonlyArray<TranscriptSegment>,
+): Set<number> {
+  const ordered = new Set(orderedSegmentIndices(segments))
+  const out = new Set<number>()
+  segments.forEach((_, i) => {
+    if (!ordered.has(i)) out.add(i)
+  })
+  return out
+}
+
 const typicalCache = new WeakMap<ReadonlyArray<TranscriptSegment>, number>()
 
 // The median time from one line's start to the next. Breaks between verses
@@ -85,10 +129,10 @@ export function typicalLineMs(
 ): number {
   const cached = typicalCache.get(segments)
   if (cached !== undefined) return cached
+  const order = orderedSegmentIndices(segments)
   const gaps: Array<number> = []
-  for (let i = 1; i < segments.length; i++) {
-    const gap = segments[i].startMs - segments[i - 1].startMs
-    if (gap > 0) gaps.push(gap)
+  for (let k = 1; k < order.length; k++) {
+    gaps.push(segments[order[k]].startMs - segments[order[k - 1]].startMs)
   }
   gaps.sort((a, b) => a - b)
   const typical = gaps.length ? gaps[gaps.length >> 1] : DEFAULT_LINE_MS
@@ -96,21 +140,22 @@ export function typicalLineMs(
   return typical
 }
 
-// Where a line's singing ends: where the next begins, or after a typical
-// line's length when a break follows. Stored end times are ignored: only
-// starts are edited.
+// Where a line's singing ends: where the next line in order begins, or after
+// a typical line's length when a break follows. Stored end times are
+// ignored: only starts are edited.
 export function segmentEndMs(
   segments: ReadonlyArray<TranscriptSegment>,
   index: number,
 ): number {
   const seg = segments[index]
   const hold = seg.startMs + typicalLineMs(segments) * LINE_HOLD_FACTOR
-  const next = segments[index + 1]
+  const nextIndex = orderedSegmentIndices(segments).find((i) => i > index)
+  const next = nextIndex === undefined ? undefined : segments[nextIndex]
   return next ? Math.min(next.startMs, hold) : hold
 }
 
-// The line that started most recently. It stays lit until the next line
-// starts, so you never lose your place.
+// The line that started most recently, skipping lines timed out of order.
+// It stays lit until the next line starts, so you never lose your place.
 export function findActiveSegmentIndex(
   segments: ReadonlyArray<TranscriptSegment>,
   currentMs: number,
@@ -119,14 +164,15 @@ export function findActiveSegmentIndex(
     return -1
   }
 
+  const order = orderedSegmentIndices(segments)
   let lo = 0
-  let hi = segments.length - 1
+  let hi = order.length - 1
   let candidate = -1
 
   while (lo <= hi) {
     const mid = (lo + hi) >> 1
-    if (segments[mid].startMs <= currentMs) {
-      candidate = mid
+    if (segments[order[mid]].startMs <= currentMs) {
+      candidate = order[mid]
       lo = mid + 1
     } else {
       hi = mid - 1
@@ -155,14 +201,15 @@ export function karaokeBreaks(
   const cached = breaksCache.get(segments)
   if (cached) return cached
   const breaks: Array<KaraokeBreak> = []
-  if (segments.length && segments[0].startMs >= KARAOKE_BREAK_MIN_MS) {
-    breaks.push({ after: -1, startMs: 0, endMs: segments[0].startMs })
+  const order = orderedSegmentIndices(segments)
+  if (order.length && segments[order[0]].startMs >= KARAOKE_BREAK_MIN_MS) {
+    breaks.push({ after: -1, startMs: 0, endMs: segments[order[0]].startMs })
   }
-  for (let i = 0; i + 1 < segments.length; i++) {
-    const startMs = segmentEndMs(segments, i)
-    const endMs = segments[i + 1].startMs
+  for (let k = 0; k + 1 < order.length; k++) {
+    const startMs = segmentEndMs(segments, order[k])
+    const endMs = segments[order[k + 1]].startMs
     if (endMs - startMs >= KARAOKE_BREAK_MIN_MS) {
-      breaks.push({ after: i, startMs, endMs })
+      breaks.push({ after: order[k], startMs, endMs })
     }
   }
   breaksCache.set(segments, breaks)
@@ -584,13 +631,9 @@ export function buildKaraokeBlocks(
   return blocks
 }
 
-const clampBetween = (ms: number, lo: number, hi: number) =>
-  lo <= hi ? Math.min(hi, Math.max(lo, ms)) : Math.round((lo + hi) / 2)
-
 // Sets when the line [charStart, charEnd) starts singing. A segment that
 // begins on the line is retimed, a line inside a longer segment splits it,
-// and an untimed line gets a segment of its own. The time is kept between
-// the neighbouring lines' starts so segments stay in order.
+// and an untimed line gets a segment of its own.
 export function setLineStartMs(
   segments: ReadonlyArray<TranscriptSegment>,
   charStart: number,
@@ -619,12 +662,9 @@ export function setLineStartMs(
     next.splice(index, 0, { startMs, endMs: startMs, charStart, charEnd })
   }
 
-  const lo = index > 0 ? next[index - 1].startMs + KARAOKE_MIN_LINE_GAP_MS : 0
-  const hi =
-    index < next.length - 1
-      ? next[index + 1].startMs - KARAOKE_MIN_LINE_GAP_MS
-      : Number.POSITIVE_INFINITY
-  const ms = Math.round(clampBetween(startMs, lo, hi))
+  // Any time is kept, even one out of order with the lines around it: that
+  // line is flagged and skipped until fixed, and no other line moves
+  const ms = Math.round(Math.max(0, startMs))
   next[index] = {
     ...next[index],
     startMs: ms,
