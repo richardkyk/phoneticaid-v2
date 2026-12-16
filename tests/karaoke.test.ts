@@ -904,12 +904,13 @@ describe('buildKaraokeBlocks and KaraokeView', () => {
 
       scrollToSpy.mockClear()
       // Clicking block 1 (center 940) -> desiredScrollY = 100 + (940 - 348) = 692.
+      // It's below the screen, so it jumps rather than gliding.
       act(() => {
         blocks[1].click()
       })
       expect(scrollToSpy).toHaveBeenCalledWith({
         top: 692,
-        behavior: 'smooth',
+        behavior: 'auto',
       })
     } finally {
       act(() => root.unmount())
@@ -956,22 +957,25 @@ describe('buildKaraokeBlocks and KaraokeView', () => {
         )
       })
 
-      // Trigger a real smooth programmatic scroll by advancing to an off-center block
+      // Trigger a real smooth programmatic scroll by advancing to an
+      // off-center block that's in view
       const secondBlock = host.querySelectorAll<HTMLElement>(
         '[data-karaoke-block]',
       )[1]
       secondBlock.getBoundingClientRect = () =>
         ({
-          top: 900,
-          bottom: 960,
+          top: 600,
+          bottom: 660,
           left: 0,
           right: 300,
           width: 300,
           height: 60,
           x: 0,
-          y: 900,
+          y: 600,
           toJSON: () => ({}),
         }) as DOMRect
+      const scrollToSpy = vi.mocked(window.scrollTo)
+      scrollToSpy.mockClear()
       act(() => {
         root.render(
           createElement(KaraokeView, {
@@ -983,6 +987,9 @@ describe('buildKaraokeBlocks and KaraokeView', () => {
           }),
         )
       })
+      expect(scrollToSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({ behavior: 'smooth' }),
+      )
 
       // Within the 700ms smooth programmatic scroll window, wheel does not pause auto-follow
       vi.advanceTimersByTime(200)

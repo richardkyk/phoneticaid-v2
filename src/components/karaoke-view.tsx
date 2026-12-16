@@ -423,6 +423,11 @@ export function KaraokeView({
       const visibleCenter = visibleTop + (visibleBottom - visibleTop) / 2
       const targetRect = target.getBoundingClientRect()
       const targetCenter = targetRect.top + targetRect.height / 2
+      // a line out of view is jumped to, since a long glide up brings back
+      // the browser's toolbar
+      if (targetRect.bottom < 0 || targetRect.top > window.innerHeight) {
+        behavior = 'auto'
+      }
       const desiredScrollY = Math.max(
         0,
         window.scrollY + (targetCenter - visibleCenter),
