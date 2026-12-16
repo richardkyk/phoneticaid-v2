@@ -22,7 +22,6 @@ interface KaraokeState {
   currentMs: number
   durationMs: number
   playbackRate: KaraokePlaybackRate
-  loopSegmentIndex: number | null
   autoFollow: boolean
   videoVisible: boolean
   zoom: number
@@ -37,7 +36,6 @@ interface KaraokeState {
     patch: Partial<{ playing: boolean; currentMs: number; durationMs: number }>,
   ) => void
   setPlaybackRate: (rate: KaraokePlaybackRate) => void
-  setLoopSegmentIndex: (index: number | null) => void
   setAutoFollow: (enabled: boolean) => void
   toggleAutoFollow: () => void
   toggleVideoVisible: () => void
@@ -61,7 +59,6 @@ export const useKaraokeStore = create<KaraokeState>()(
       currentMs: 0,
       durationMs: 0,
       playbackRate: 1,
-      loopSegmentIndex: null,
       autoFollow: true,
       videoVisible: true,
       zoom: 1,
@@ -76,7 +73,6 @@ export const useKaraokeStore = create<KaraokeState>()(
           playing: false,
           currentMs: 0,
           durationMs: 0,
-          loopSegmentIndex: null,
           autoFollow: true,
           timingEdit: false,
           seekRequest: null,
@@ -89,7 +85,6 @@ export const useKaraokeStore = create<KaraokeState>()(
           playing: false,
           currentMs: 0,
           durationMs: 0,
-          loopSegmentIndex: null,
           timingEdit: false,
           seekRequest: null,
         }),
@@ -117,8 +112,6 @@ export const useKaraokeStore = create<KaraokeState>()(
         })),
 
       setPlaybackRate: (playbackRate) => set({ playbackRate }),
-
-      setLoopSegmentIndex: (loopSegmentIndex) => set({ loopSegmentIndex }),
 
       setAutoFollow: (autoFollow) => set({ autoFollow }),
 

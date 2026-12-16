@@ -60,9 +60,11 @@ const INTER_SEGMENT_SNAP_CHARS = 4
 export const KARAOKE_MIN_LINE_GAP_MS = 100
 export const KARAOKE_NUDGE_MS = 100
 const DEFAULT_LINE_MS = 4000
-// A line stays lit for at most this multiple of the song's typical spacing,
-// so the last line before an instrumental break turns off on its own
+// A line counts as sung for at most this multiple of the song's typical
+// spacing. Time past that before the next line is an instrumental break.
 const LINE_HOLD_FACTOR = 1.5
+// Breaks shorter than this aren't shown
+export const KARAOKE_BREAK_MIN_MS = 3000
 
 export function canUseKaraoke(
   source?: ProjectSource,
@@ -94,8 +96,9 @@ export function typicalLineMs(
   return typical
 }
 
-// Lines end where the next begins, or after a typical line's length when a
-// break follows. Stored end times are ignored: only starts are edited.
+// Where a line's singing ends: where the next begins, or after a typical
+// line's length when a break follows. Stored end times are ignored: only
+// starts are edited.
 export function segmentEndMs(
   segments: ReadonlyArray<TranscriptSegment>,
   index: number,
@@ -106,6 +109,8 @@ export function segmentEndMs(
   return next ? Math.min(next.startMs, hold) : hold
 }
 
+// The line that started most recently. It stays lit until the next line
+// starts, so you never lose your place.
 export function findActiveSegmentIndex(
   segments: ReadonlyArray<TranscriptSegment>,
   currentMs: number,
@@ -127,9 +132,55 @@ export function findActiveSegmentIndex(
       hi = mid - 1
     }
   }
+  return candidate
+}
 
-  if (candidate === -1) return -1
-  return currentMs < segmentEndMs(segments, candidate) ? candidate : -1
+// An instrumental break: the time between a line running out and the next
+// line starting, when it is long enough to show. `after` is the line it
+// follows, -1 for the intro.
+export interface KaraokeBreak {
+  after: number
+  startMs: number
+  endMs: number
+}
+
+const breaksCache = new WeakMap<
+  ReadonlyArray<TranscriptSegment>,
+  Array<KaraokeBreak>
+>()
+
+export function karaokeBreaks(
+  segments: ReadonlyArray<TranscriptSegment>,
+): Array<KaraokeBreak> {
+  const cached = breaksCache.get(segments)
+  if (cached) return cached
+  const breaks: Array<KaraokeBreak> = []
+  if (segments.length && segments[0].startMs >= KARAOKE_BREAK_MIN_MS) {
+    breaks.push({ after: -1, startMs: 0, endMs: segments[0].startMs })
+  }
+  for (let i = 0; i + 1 < segments.length; i++) {
+    const startMs = segmentEndMs(segments, i)
+    const endMs = segments[i + 1].startMs
+    if (endMs - startMs >= KARAOKE_BREAK_MIN_MS) {
+      breaks.push({ after: i, startMs, endMs })
+    }
+  }
+  breaksCache.set(segments, breaks)
+  return breaks
+}
+
+// The break playing at `currentMs`, as the line it follows (-1 for the
+// intro), or null when a line is playing.
+export function findActiveBreak(
+  segments: ReadonlyArray<TranscriptSegment>,
+  currentMs: number,
+): number | null {
+  if (!Number.isFinite(currentMs)) return null
+  for (const brk of karaokeBreaks(segments)) {
+    if (currentMs < brk.startMs) return null
+    if (currentMs < brk.endMs) return brk.after
+  }
+  return null
 }
 
 export function findSegmentIndexAtChar(

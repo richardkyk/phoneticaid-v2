@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import type { CSSProperties } from 'react'
-import { MinusIcon, PlusIcon, Repeat1Icon, TimerIcon } from 'lucide-react'
+import { MinusIcon, MusicIcon, PlusIcon, TimerIcon } from 'lucide-react'
 import { useIsMobile } from '@/hooks/use-mobile'
 import {
   KARAOKE_NUDGE_MS,
@@ -9,6 +9,7 @@ import {
   buildKaraokeBlocks,
   clampSyncOffsetMs,
   formatLineTime,
+  karaokeBreaks,
   segmentSeekMs,
 } from '@/lib/karaoke'
 import type { KaraokeLyricBlock } from '@/lib/karaoke'
@@ -108,6 +109,9 @@ interface KaraokeViewProps {
   analysis: TextAnalysis
   display: string | null
   activeSegmentIndex: number
+  // the line an instrumental break follows while one plays (-1 for the
+  // intro), else null
+  activeBreak?: number | null
 }
 
 export function KaraokeView({
@@ -116,11 +120,11 @@ export function KaraokeView({
   analysis,
   display,
   activeSegmentIndex,
+  activeBreak = null,
 }: KaraokeViewProps) {
   const narrow = useIsMobile()
   const settingsDrawerOpen = useUiStore((s) => s.settingsDrawerOpen)
   const autoFollow = useKaraokeStore((s) => s.autoFollow)
-  const loopSegmentIndex = useKaraokeStore((s) => s.loopSegmentIndex)
   const videoVisible = useKaraokeStore((s) => s.videoVisible)
   const zoom = useKaraokeStore((s) => s.zoom)
   const peeking = useRevealStore((s) => s.peeking)
@@ -129,9 +133,16 @@ export function KaraokeView({
   const text = useMemo(() => getText(project.pt), [project.pt])
   const syncOffsetMs = clampSyncOffsetMs(project.source?.syncOffsetMs)
   const timingEdit = useKaraokeStore((s) => s.timingEdit)
+  const segments = project.source?.segments
   const blocks = useMemo(
-    () => buildKaraokeBlocks(text, project.source?.segments),
-    [text, project.source?.segments],
+    () => buildKaraokeBlocks(text, segments),
+    [text, segments],
+  )
+  // the lines followed by a break (-1 for the intro), keyed to the break start
+  const breakStarts = useMemo(
+    () =>
+      new Map(karaokeBreaks(segments ?? []).map((b) => [b.after, b.startMs])),
+    [segments],
   )
 
   const rootRef = useRef<HTMLDivElement>(null)
@@ -194,7 +205,11 @@ export function KaraokeView({
   )
 
   const activeTargetKey =
-    activeSegmentIndex >= 0 ? `seg-${activeSegmentIndex}` : null
+    activeBreak !== null
+      ? `break-${activeBreak}`
+      : activeSegmentIndex >= 0
+        ? `seg-${activeSegmentIndex}`
+        : null
 
   // Smoothly center the active line whenever it changes,
   // auto-follow is turned back on, the docked video toggles, or zoom changes.
@@ -475,9 +490,6 @@ export function KaraokeView({
     const startMs = project.source?.segments?.[segmentIndex]?.startMs
     if (segmentIndex < 0 || startMs === undefined) return
     const karaoke = useKaraokeStore.getState()
-    if (karaoke.loopSegmentIndex !== null) {
-      karaoke.setLoopSegmentIndex(segmentIndex)
-    }
     karaoke.setAutoFollow(true)
     karaoke.requestSeek(segmentSeekMs(startMs, syncOffsetMs))
     scrollToTarget(`seg-${segmentIndex}`, 'smooth')
@@ -485,6 +497,46 @@ export function KaraokeView({
 
   const showPinyin = document.showPinyin
   const pinyinAbove = document.pinyinPosition === 'top'
+
+  // lines before this one have been sung
+  const pastBefore =
+    activeBreak !== null ? activeBreak + 1 : Math.max(0, activeSegmentIndex)
+  const started = activeSegmentIndex >= 0 || activeBreak !== null
+
+  const renderBreak = (after: number) => {
+    const startMs = breakStarts.get(after)
+    if (startMs === undefined) return null
+    const isActive = activeBreak === after
+    return (
+      <button
+        key={`break-${after}`}
+        ref={(el) => registerTarget(`break-${after}`, el)}
+        type="button"
+        data-karaoke-break={after}
+        data-karaoke-active={isActive ? '' : undefined}
+        aria-label="Instrumental break"
+        aria-current={isActive ? 'true' : undefined}
+        onClick={() => {
+          const karaoke = useKaraokeStore.getState()
+          karaoke.setAutoFollow(true)
+          karaoke.requestSeek(segmentSeekMs(startMs, syncOffsetMs))
+        }}
+        className={cn(
+          'flex items-center justify-center rounded-full px-4 py-1.5 transition-all duration-300 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]',
+          isActive
+            ? 'scale-110 bg-[var(--brand)]/10 text-[var(--brand)] ring-1 ring-[var(--brand)]/25'
+            : 'text-muted-foreground opacity-50 hover:opacity-80',
+        )}
+      >
+        <MusicIcon
+          className={cn(
+            'size-[calc(1.25rem*var(--karaoke-scale,1))]',
+            isActive && 'animate-pulse',
+          )}
+        />
+      </button>
+    )
+  }
 
   return (
     <div
@@ -506,16 +558,13 @@ export function KaraokeView({
               No lyrics to display yet.
             </p>
           ) : (
-            blocks.map((block) => {
+            blocks.flatMap((block, blockIdx) => {
               const isTimed = block.segmentIndex >= 0
               const isActive =
-                isTimed && block.segmentIndex === activeSegmentIndex
-              const isPast =
                 isTimed &&
-                activeSegmentIndex >= 0 &&
-                block.segmentIndex < activeSegmentIndex
-              const isLooped =
-                block.startsSegment && loopSegmentIndex === block.segmentIndex
+                activeBreak === null &&
+                block.segmentIndex === activeSegmentIndex
+              const isPast = isTimed && block.segmentIndex < pastBefore
 
               const blockClassName = cn(
                 'group relative w-full rounded-2xl px-4 py-3 text-center transition-all duration-300 ease-out sm:px-6 sm:py-3.5',
@@ -526,7 +575,7 @@ export function KaraokeView({
                   ? 'scale-[1.02] bg-[var(--brand)]/10 text-[var(--ink)] opacity-100 ring-1 ring-[var(--brand)]/25 shadow-2xs'
                   : isPast
                     ? 'text-[var(--ink)] opacity-40 hover:bg-muted/40 hover:opacity-75'
-                    : activeSegmentIndex >= 0
+                    : started
                       ? 'text-[var(--ink)] opacity-65 hover:bg-muted/40 hover:opacity-90'
                       : 'text-[var(--ink)] opacity-85 hover:bg-muted/40 hover:opacity-100',
               )
@@ -585,12 +634,6 @@ export function KaraokeView({
                         })}
                       </div>
                     ))}
-                    {isLooped && (
-                      <span className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-[var(--brand)]/15 px-2 py-0.5 text-[10px] font-medium text-[var(--brand)]">
-                        <Repeat1Icon className="size-3" />
-                        Looping line
-                      </span>
-                    )}
                   </div>
                 </>
               )
@@ -622,8 +665,7 @@ export function KaraokeView({
                 </div>
               )
 
-              if (!timingEdit) return lyric
-              return (
+              const row = timingEdit ? (
                 <div key={block.id} className="flex w-full flex-col">
                   {lyric}
                   <LineTimingControls
@@ -631,7 +673,22 @@ export function KaraokeView({
                     syncOffsetMs={syncOffsetMs}
                   />
                 </div>
+              ) : (
+                lyric
               )
+
+              // Breaks go before the first line, and after the last text line
+              // of the line they follow
+              const next = blocks[blockIdx + 1]
+              return [
+                block.startsSegment && block.segmentIndex === 0
+                  ? renderBreak(-1)
+                  : null,
+                row,
+                isTimed && next?.segmentIndex !== block.segmentIndex
+                  ? renderBreak(block.segmentIndex)
+                  : null,
+              ]
             })
           )}
         </div>

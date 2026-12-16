@@ -3,6 +3,7 @@ import { charRect } from '@/lib/geometry'
 import {
   canUseKaraoke,
   clampSyncOffsetMs,
+  findActiveBreak,
   findActiveSegmentIndex,
   karaokeHighlightTimeMs,
 } from '@/lib/karaoke'
@@ -50,6 +51,14 @@ export const Document = () => {
         )
       : -1,
   )
+  const activeBreak = useKaraokeStore((state) =>
+    karaokeActive && segments?.length
+      ? findActiveBreak(
+          segments,
+          karaokeHighlightTimeMs(state.currentMs, syncOffsetMs),
+        )
+      : null,
+  )
   // words and their pinyin, redone once the word list has loaded
   const lexicon = useLexiconStore((state) => state.lexicon)
   useEffect(() => {
@@ -88,6 +97,7 @@ export const Document = () => {
             analysis={analysis}
             display={display}
             activeSegmentIndex={activeSegmentIndex}
+            activeBreak={activeBreak}
           />
         </div>
         <KaraokePlayer

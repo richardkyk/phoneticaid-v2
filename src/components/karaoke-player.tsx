@@ -5,9 +5,6 @@ import {
   PauseIcon,
   PencilLineIcon,
   PlayIcon,
-  Repeat1Icon,
-  SkipBackIcon,
-  SkipForwardIcon,
   TimerIcon,
   VideoIcon,
   VideoOffIcon,
@@ -27,7 +24,6 @@ import {
   formatSyncOffset,
   nextPlaybackRate,
   reanchorPlaybackClock,
-  segmentEndMs,
   segmentSeekMs,
   stepPlaybackClock,
 } from '@/lib/karaoke'
@@ -82,7 +78,6 @@ declare global {
 }
 
 const YT_PLAYING = 1
-const YT_ENDED = 0
 const YOUTUBE_API_SRC = 'https://www.youtube.com/iframe_api'
 
 function readPlayerTimeMs(player: YTPlayer | null): number | null {
@@ -173,7 +168,6 @@ export function KaraokePlayer({
   const currentMs = useKaraokeStore((s) => s.currentMs)
   const durationMs = useKaraokeStore((s) => s.durationMs)
   const playbackRate = useKaraokeStore((s) => s.playbackRate)
-  const loopSegmentIndex = useKaraokeStore((s) => s.loopSegmentIndex)
   const timingEdit = useKaraokeStore((s) => s.timingEdit)
   const autoFollow = useKaraokeStore((s) => s.autoFollow)
   const videoVisible = useKaraokeStore((s) => s.videoVisible)
@@ -254,33 +248,6 @@ export function KaraokePlayer({
               const store = useKaraokeStore.getState()
               const nextCurrentMs = readPlayerTimeMs(event.target)
               const nextDurationMs = readPlayerDurationMs(event.target)
-
-              if (
-                event.data === YT_ENDED &&
-                store.loopSegmentIndex !== null &&
-                segmentsRef.current[store.loopSegmentIndex]
-              ) {
-                const loopSeg = segmentsRef.current[store.loopSegmentIndex]
-                const loopStartMs = segmentSeekMs(
-                  loopSeg.startMs,
-                  syncOffsetMsRef.current,
-                )
-                clockRef.current = createPlaybackClockForSeek(
-                  loopStartMs,
-                  performance.now(),
-                  nextCurrentMs,
-                )
-                event.target.seekTo(loopStartMs / 1000, true)
-                event.target.playVideo()
-                store.setPlaybackState({
-                  playing: true,
-                  currentMs: loopStartMs,
-                  ...(nextDurationMs !== undefined
-                    ? { durationMs: nextDurationMs }
-                    : {}),
-                })
-                return
-              }
 
               const now = performance.now()
               const activeSeekGuard =
@@ -383,37 +350,6 @@ export function KaraokePlayer({
       )
       clockRef.current = stepped.clock
       const ms = stepped.currentMs
-
-      const segs = segmentsRef.current
-      if (store.loopSegmentIndex !== null && segs[store.loopSegmentIndex]) {
-        const loopSeg = segs[store.loopSegmentIndex]
-        const loopStartMs = segmentSeekMs(
-          loopSeg.startMs,
-          syncOffsetMsRef.current,
-        )
-        const loopEndMs = segmentSeekMs(
-          segmentEndMs(segs, store.loopSegmentIndex),
-          syncOffsetMsRef.current,
-        )
-        if (loopEndMs > loopStartMs && ms >= loopEndMs) {
-          clockRef.current = createPlaybackClockForSeek(
-            loopStartMs,
-            now,
-            sampledMs,
-          )
-          player.seekTo(loopStartMs / 1000, true)
-          const loopCurrentChanged = loopStartMs !== store.currentMs
-          const loopDurationChanged =
-            durMs !== undefined && durMs !== store.durationMs
-          if (loopCurrentChanged || loopDurationChanged) {
-            store.setPlaybackState({
-              ...(loopCurrentChanged ? { currentMs: loopStartMs } : {}),
-              ...(loopDurationChanged ? { durationMs: durMs } : {}),
-            })
-          }
-          return
-        }
-      }
 
       const currentChanged = ms !== store.currentMs
       const durationChanged = durMs !== undefined && durMs !== store.durationMs
@@ -524,9 +460,6 @@ export function KaraokePlayer({
         targetIndex = nextIdx >= 0 ? nextIdx : segs.length - 1
       }
 
-      if (store.loopSegmentIndex !== null) {
-        store.setLoopSegmentIndex(targetIndex)
-      }
       store.setAutoFollow(true)
       store.requestSeek(segmentSeekMs(segs[targetIndex].startMs, offsetMs))
     },
@@ -576,22 +509,6 @@ export function KaraokePlayer({
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
   }, [togglePlay, handleStepSegment])
-
-  const handleToggleLoop = () => {
-    if (!hasSegments) return
-    const store = useKaraokeStore.getState()
-    if (store.loopSegmentIndex !== null) {
-      store.setLoopSegmentIndex(null)
-      return
-    }
-    const targetIndex = activeSegmentIndex >= 0 ? activeSegmentIndex : 0
-    store.setLoopSegmentIndex(targetIndex)
-    if (activeSegmentIndex < 0) {
-      store.requestSeek(
-        segmentSeekMs(segments[targetIndex].startMs, syncOffsetMsRef.current),
-      )
-    }
-  }
 
   const persistSyncOffset = useCallback(
     (nextMs: number) => {
@@ -773,27 +690,6 @@ export function KaraokePlayer({
               <PlayIcon className="size-4" />
             )}
           </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            title="Previous line"
-            aria-label="Previous line"
-            onClick={() => handleStepSegment(-1)}
-          >
-            <SkipBackIcon className="size-4" />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            title="Next line"
-            aria-label="Next line"
-            onClick={() => handleStepSegment(1)}
-          >
-            <SkipForwardIcon className="size-4" />
-          </Button>
-
           <div className="order-first flex w-full items-center gap-2 px-1 sm:order-none sm:w-auto">
             <input
               type="range"
@@ -825,27 +721,6 @@ export function KaraokePlayer({
             }
           >
             {playbackRate}x
-          </Button>
-
-          <Button
-            type="button"
-            variant={loopSegmentIndex !== null ? 'secondary' : 'ghost'}
-            size="icon-sm"
-            title={
-              loopSegmentIndex !== null
-                ? 'Stop looping line'
-                : 'Loop current line'
-            }
-            aria-label="Loop line"
-            aria-pressed={loopSegmentIndex !== null}
-            disabled={!hasSegments}
-            className={cn(
-              'shadow-none',
-              loopSegmentIndex !== null && 'text-[var(--brand)]',
-            )}
-            onClick={handleToggleLoop}
-          >
-            <Repeat1Icon className="size-4" />
           </Button>
 
           <Button

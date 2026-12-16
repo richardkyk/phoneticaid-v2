@@ -160,13 +160,11 @@ export const Editor: React.FC<EditorProps> = (props) => {
       if (charIndex === null) return
       const segIndex = findSegmentIndexAtChar(segments, charIndex)
       if (segIndex < 0) return
-      const karaoke = useKaraokeStore.getState()
-      if (karaoke.loopSegmentIndex !== null) {
-        karaoke.setLoopSegmentIndex(segIndex)
-      }
-      karaoke.requestSeek(
-        segmentSeekMs(segments[segIndex].startMs, source?.syncOffsetMs),
-      )
+      useKaraokeStore
+        .getState()
+        .requestSeek(
+          segmentSeekMs(segments[segIndex].startMs, source?.syncOffsetMs),
+        )
     },
     [indexAtPoint],
   )
