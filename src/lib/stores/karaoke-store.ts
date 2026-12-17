@@ -13,6 +13,7 @@ import {
 } from '../karaoke'
 import type { KaraokePlaybackRate } from '../karaoke'
 import type { MusicMarker, ProjectSource } from '../transcribe/types'
+import { parseYouTubeVideoId } from '../transcribe/youtube'
 import { useHistoryStore } from './history-store'
 import { useProjectsStore } from './projects-store'
 
@@ -205,9 +206,12 @@ export const useKaraokeStore = create<KaraokeState>()(
 
 // Changes the active project's source as one undoable edit. Undo and redo
 // set only the changed fields, so later source changes survive them. A field
-// set to undefined is removed.
-function editSource(change: (source: ProjectSource) => Partial<ProjectSource>) {
-  const source = useProjectsStore.getState().getActiveProject().source
+// set to undefined is removed. A project with no source starts from base.
+function editSource(
+  change: (source: ProjectSource) => Partial<ProjectSource>,
+  base?: ProjectSource,
+) {
+  const source = useProjectsStore.getState().getActiveProject().source ?? base
   if (!source) return
   const after = change(source)
   const before = Object.fromEntries(
@@ -215,7 +219,7 @@ function editSource(change: (source: ProjectSource) => Partial<ProjectSource>) {
   ) as Partial<ProjectSource>
   const apply = (patch: Partial<ProjectSource>) => {
     const state = useProjectsStore.getState()
-    const current = state.getActiveProject().source
+    const current = state.getActiveProject().source ?? base
     if (!current) return
     const source: ProjectSource = { ...current, ...patch }
     for (const key of Object.keys(patch) as Array<keyof ProjectSource>) {
@@ -229,6 +233,24 @@ function editSource(change: (source: ProjectSource) => Partial<ProjectSource>) {
     redo: () => apply(after),
   })
   apply(after)
+}
+
+// Links the active project to a YouTube video, or unlinks it with null.
+// Timings stay either way, so a new link or a relink keeps them. Returns
+// false for a link that isn't a YouTube video.
+export function setYouTubeLink(url: string | null): boolean {
+  const videoId = url === null ? null : parseYouTubeVideoId(url)
+  if (url !== null && !videoId) return false
+  editSource(
+    () => ({
+      kind: 'youtube',
+      url: url?.trim() || undefined,
+      videoId: videoId ?? undefined,
+      title: undefined,
+    }),
+    { kind: 'youtube', language: 'zh', method: 'manual' },
+  )
+  return true
 }
 
 // Shifts every line's timing at once, to ms or by a change to the current

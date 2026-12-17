@@ -8,7 +8,7 @@ import {
 import { toast } from 'sonner'
 import { canUseKaraoke } from '@/lib/karaoke'
 import { getText } from '@/lib/piece-table'
-import { useKaraokeStore } from '@/lib/stores/karaoke-store'
+import { setYouTubeLink, useKaraokeStore } from '@/lib/stores/karaoke-store'
 import { useProjectsStore } from '@/lib/stores/projects-store'
 import { formatDisplayImportError } from '@/lib/transcribe/errors'
 import { reimportProject } from '@/lib/transcribe/retry'
@@ -37,7 +37,29 @@ export function SourceToolbar() {
   const [submitting, setSubmitting] = useState(false)
 
   const source = project?.source
-  if (!project || !source) return null
+  if (!project) return null
+  if (!source?.videoId) {
+    if (project.importJob) return null
+    const timedLines = source?.segments?.length ?? 0
+    return (
+      <CollapsibleToolbar name="Source" icon={<FileAudioIcon />}>
+        <YouTubeLinkForm />
+        {timedLines > 0 && (
+          <SettingRow>
+            <div className="flex min-h-8 items-center justify-between gap-2">
+              <ControlLabel
+                label="Timing"
+                hint="Kept from the last link. Add a link to use them in karaoke."
+              />
+              <span className="truncate text-xs font-medium text-foreground">
+                {timedLines} synced {timedLines === 1 ? 'line' : 'lines'}
+              </span>
+            </div>
+          </SettingRow>
+        )}
+      </CollapsibleToolbar>
+    )
+  }
 
   const kindLabel = formatSourceKind(source.kind)
   const methodLabel = formatSourceMethod(source.method, source.provider)
@@ -77,6 +99,7 @@ export function SourceToolbar() {
 
   return (
     <CollapsibleToolbar name="Source" icon={<FileAudioIcon />}>
+      {!project.importJob && <YouTubeLinkEditor url={source.url ?? ''} />}
       <SettingRow>
         <div className="flex min-h-8 items-center justify-between gap-2">
           <ControlLabel label="Origin" />
@@ -189,5 +212,104 @@ export function SourceToolbar() {
         </SettingRow>
       )}
     </CollapsibleToolbar>
+  )
+}
+
+const inputClass =
+  'h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 text-xs outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30'
+const smallButtonClass = 'h-8 rounded-lg px-2.5 text-xs font-medium shadow-2xs'
+
+function YouTubeLinkForm({
+  initialUrl = '',
+  onDone,
+}: {
+  initialUrl?: string
+  onDone?: () => void
+}) {
+  const [url, setUrl] = useState(initialUrl)
+  const save = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!setYouTubeLink(url)) {
+      toast.error("That isn't a YouTube video link")
+      return
+    }
+    onDone?.()
+  }
+  return (
+    <SettingRow>
+      <form onSubmit={save} className="space-y-1.5">
+        <ControlLabel
+          label="YouTube link"
+          hint="Plays the video in karaoke. Time the lines yourself there, or keep the timings you have."
+        />
+        <div className="flex items-center gap-1.5">
+          <input
+            type="text"
+            inputMode="url"
+            aria-label="YouTube link"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="https://www.youtube.com/watch?v=..."
+            className={inputClass}
+          />
+          <Button
+            type="submit"
+            size="sm"
+            disabled={!url.trim()}
+            className={smallButtonClass}
+          >
+            {initialUrl ? 'Save' : 'Link'}
+          </Button>
+          {onDone && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className={smallButtonClass}
+              onClick={onDone}
+            >
+              Cancel
+            </Button>
+          )}
+        </div>
+      </form>
+    </SettingRow>
+  )
+}
+
+function YouTubeLinkEditor({ url }: { url: string }) {
+  const [editing, setEditing] = useState(false)
+  if (editing) {
+    return <YouTubeLinkForm initialUrl={url} onDone={() => setEditing(false)} />
+  }
+  return (
+    <SettingRow>
+      <div className="flex min-h-8 items-center justify-between gap-2">
+        <ControlLabel
+          label="Video"
+          hint="Changing or removing the YouTube link keeps the line timings"
+        />
+        <div className="flex items-center gap-1">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className={smallButtonClass}
+            onClick={() => setEditing(true)}
+          >
+            Change
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className={cn(smallButtonClass, 'text-muted-foreground')}
+            onClick={() => setYouTubeLink(null)}
+          >
+            Remove
+          </Button>
+        </div>
+      </div>
+    </SettingRow>
   )
 }

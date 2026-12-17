@@ -12,6 +12,7 @@ export function formatSourceMethod(
   method: TranscribeMethod,
   provider?: string,
 ): string {
+  if (method === 'manual') return 'Linked by hand'
   if (method === 'captions') return 'YouTube captions'
   if (method === 'gemini') return 'Gemini (audio + video)'
   if (provider === 'openai-whisper') return 'Whisper (OpenAI)'
@@ -28,5 +29,9 @@ export function formatSourceContentType(
 }
 
 export function canReimportSource(source?: ProjectSource): boolean {
-  return Boolean(source?.kind === 'youtube' && source.url?.trim())
+  return Boolean(
+    source?.kind === 'youtube' &&
+    source.method !== 'manual' &&
+    source.url?.trim(),
+  )
 }

@@ -10,7 +10,13 @@ export type EnabledTranscribeLanguage =
 export const TRANSCRIBE_MODES = ['auto', 'captions', 'audio'] as const
 export type TranscribeMode = (typeof TRANSCRIBE_MODES)[number]
 
-export const TRANSCRIBE_METHODS = ['captions', 'asr', 'gemini'] as const
+// 'manual': a YouTube link added to a project by hand, timed by hand
+export const TRANSCRIBE_METHODS = [
+  'captions',
+  'asr',
+  'gemini',
+  'manual',
+] as const
 export type TranscribeMethod = (typeof TRANSCRIBE_METHODS)[number]
 
 export const TRANSCRIBE_CONTENT_TYPES = ['speech', 'lyrics'] as const

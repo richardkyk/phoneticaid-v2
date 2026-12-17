@@ -30,6 +30,7 @@ import {
   musicMarkers,
   segmentSeekMs,
 } from '@/lib/karaoke'
+import type { KaraokeTimingItem } from '@/lib/karaoke'
 import { getText } from '@/lib/piece-table'
 import { getDisplayText, useScriptStore } from '@/lib/script'
 import { getProjectShare, setProjectShare } from '@/lib/share/functions'
@@ -98,13 +99,15 @@ export function KaraokeTimingPanel(props: KaraokeTimingPanelProps) {
         )
       : null
 
-  const handleSetStart = (ms: number) => {
-    if (!selectedItem) return
-    if (selectedItem.kind === 'line') {
-      retimeLine(selectedItem.block.charStart, selectedItem.block.charEnd, ms)
+  const setStart = (item: KaraokeTimingItem, ms: number) => {
+    if (item.kind === 'line') {
+      retimeLine(item.block.charStart, item.block.charEnd, ms)
     } else {
-      retimeMusicMarker(selectedItem.markerIndex, ms)
+      retimeMusicMarker(item.markerIndex, ms)
     }
+  }
+  const handleSetStart = (ms: number) => {
+    if (selectedItem) setStart(selectedItem, ms)
   }
 
   const handleNudge = (deltaMs: number) => {
@@ -112,11 +115,41 @@ export function KaraokeTimingPanel(props: KaraokeTimingPanelProps) {
     nudgeTimingStart(selectedStartMs, deltaMs, syncOffsetMs, handleSetStart)
   }
 
+  // Times the selected row (the first, if none) and moves on to the next,
+  // so a song can be timed by pressing Enter at the start of each line
   const handleSetToNow = () => {
-    handleSetStart(
+    const index = Math.max(0, selectedIndex)
+    const item = items[index]
+    if (!item) return
+    setStart(
+      item,
       Math.max(0, useKaraokeStore.getState().currentMs - syncOffsetMs),
     )
+    useKaraokeStore.getState().setSelectedKey(items[index + 1]?.key ?? item.key)
   }
+  const setToNowRef = useRef(handleSetToNow)
+  setToNowRef.current = handleSetToNow
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' || e.defaultPrevented || e.repeat) return
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
+      const target = e.target
+      if (
+        target instanceof HTMLElement &&
+        (target.closest(
+          'input, textarea, select, [contenteditable], [role="dialog"]',
+        ) ||
+          // the panel's own buttons keep Enter
+          target.closest('[data-karaoke-timing-panel] button'))
+      ) {
+        return
+      }
+      e.preventDefault()
+      setToNowRef.current()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [])
 
   const stepSelection = (delta: -1 | 1) => {
     if (items.length === 0) return
@@ -272,7 +305,7 @@ export function KaraokeTimingPanel(props: KaraokeTimingPanelProps) {
                 <Button
                   type="button"
                   aria-label="Start this line now"
-                  title="Start at the current playback time"
+                  title="Start at the current playback time, then select the next line (Enter)"
                   className="h-9 w-full gap-1.5 bg-[var(--brand)] text-xs font-medium text-white shadow-none hover:bg-[var(--brand)]/90"
                   onClick={handleSetToNow}
                 >
@@ -311,7 +344,8 @@ export function KaraokeTimingPanel(props: KaraokeTimingPanelProps) {
             ) : (
               <p className="py-1 text-xs leading-relaxed text-muted-foreground">
                 Tap a line or instrumental break in the lyrics to adjust its
-                timing.
+                timing. To time from the start, play the song and press Enter as
+                each line begins.
               </p>
             )}
 
