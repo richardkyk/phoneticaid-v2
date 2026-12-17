@@ -323,6 +323,8 @@ function KaraokeReadingPicker({
   )
 }
 
+export type KaraokeMode = 'edit' | 'view'
+
 interface KaraokeViewProps {
   project: Project
   document: DocumentStore
@@ -331,6 +333,7 @@ interface KaraokeViewProps {
   activeSegmentIndex: number
   // the music marker playing, as its index in musicMarkers(source), else null
   activeMarker?: number | null
+  mode: KaraokeMode
 }
 
 export function KaraokeView({
@@ -340,6 +343,7 @@ export function KaraokeView({
   display,
   activeSegmentIndex,
   activeMarker = null,
+  mode,
 }: KaraokeViewProps) {
   const narrow = useIsMobile()
   const canHover = useMemo(
@@ -357,7 +361,8 @@ export function KaraokeView({
   const hidden = useHiddenPinyin(document, analysis)
   const text = useMemo(() => getText(project.pt), [project.pt])
   const syncOffsetMs = clampSyncOffsetMs(project.source?.syncOffsetMs)
-  const timingEdit = useKaraokeStore((s) => s.timingEdit)
+  const timingEditStore = useKaraokeStore((s) => s.timingEdit)
+  const timingEdit = mode === 'edit' && timingEditStore
   const segments = project.source?.segments
   const blocks = useMemo(
     () => buildKaraokeBlocks(text, segments),

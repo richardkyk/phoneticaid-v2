@@ -121,6 +121,47 @@ const mostRecent = (projects: Project[]): Project | undefined =>
 const loadDocument = (project: Project) =>
   useDocumentStore.setState({ ...defaultDocumentState(), ...project.doc })
 
+export function projectFromData(
+  id: string,
+  data: ProjectData,
+  lastUpdated: number,
+  options?: { title?: string; pt?: PieceTable; clone?: boolean },
+): Project {
+  const clone = options?.clone ?? false
+  const docSource = clone ? structuredClone(data.doc) : data.doc
+  const normalizedTags = data.tags ? normalizeTags(data.tags) : []
+  return {
+    id,
+    title: options?.title ?? data.title,
+    pt: options?.pt ?? createPieceTable(data.text, data.styles),
+    doc: {
+      ...defaultDocumentState(),
+      ...(docSource as Partial<DocumentState>),
+    },
+    ...(data.readings
+      ? {
+          readings: (clone
+            ? structuredClone(data.readings)
+            : data.readings) as ChosenReadings,
+        }
+      : {}),
+    ...(data.pickedReadings
+      ? {
+          pickedReadings: (clone
+            ? structuredClone(data.pickedReadings)
+            : data.pickedReadings) as ChosenReadings,
+        }
+      : {}),
+    ...(data.source
+      ? { source: clone ? structuredClone(data.source) : data.source }
+      : {}),
+    ...(data.importJob ? { importJob: data.importJob } : {}),
+    ...(normalizedTags.length > 0 ? { tags: normalizedTags } : {}),
+    ...(data.archived === true ? { archived: true } : {}),
+    lastUpdated,
+  }
+}
+
 export const useProjectsStore = create<MultiProjectState>()(
   persist(
     (set, get) => ({
@@ -255,31 +296,12 @@ export const useProjectsStore = create<MultiProjectState>()(
         const nextProjectCount = get().projectCount + 1
         const resolvedTitle =
           title.trim() || data.title.trim() || `Untitled #${nextProjectCount}`
-        const normalizedTags = data.tags ? normalizeTags(data.tags) : []
-        const copy: Project = {
-          id: newId(),
-          title: resolvedTitle,
-          pt: createPieceTable(data.text, data.styles),
-          doc: {
-            ...defaultDocumentState(),
-            ...(structuredClone(data.doc) as Partial<DocumentState>),
-          },
-          ...(data.readings
-            ? {
-                readings: structuredClone(data.readings) as ChosenReadings,
-              }
-            : {}),
-          ...(data.pickedReadings
-            ? {
-                pickedReadings: structuredClone(
-                  data.pickedReadings,
-                ) as ChosenReadings,
-              }
-            : {}),
-          ...(data.source ? { source: structuredClone(data.source) } : {}),
-          ...(normalizedTags.length > 0 ? { tags: normalizedTags } : {}),
-          lastUpdated: Date.now(),
-        }
+        const copy = projectFromData(
+          newId(),
+          { ...data, importJob: undefined, archived: undefined },
+          Date.now(),
+          { title: resolvedTitle, clone: true },
+        )
         set({
           projects: [...get().projects, copy],
           projectCount: nextProjectCount,
@@ -373,23 +395,12 @@ export const useProjectsStore = create<MultiProjectState>()(
             }
           }
 
-          const project: Project = {
-            id: remote.id,
-            title: remote.data.title,
-            pt:
-              nextPt ?? createPieceTable(remote.data.text, remote.data.styles),
-            doc: nextDoc,
-            readings: remote.data.readings as ChosenReadings | undefined,
-            pickedReadings: remote.data.pickedReadings as
-              ChosenReadings | undefined,
-            ...(remote.data.source ? { source: remote.data.source } : {}),
-            ...(remote.data.importJob
-              ? { importJob: remote.data.importJob }
-              : {}),
-            ...(syncedTags.length > 0 ? { tags: syncedTags } : {}),
-            ...(remote.data.archived === true ? { archived: true } : {}),
-            lastUpdated: remote.updatedAt,
-          }
+          const project = projectFromData(
+            remote.id,
+            remote.data,
+            remote.updatedAt,
+            { pt: nextPt },
+          )
           delete deleted[remote.id]
           projects = local
             ? projects.map((p) => (p.id === remote.id ? project : p))

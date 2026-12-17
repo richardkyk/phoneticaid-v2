@@ -146,14 +146,20 @@ function loadYouTubeIframeApi(): Promise<YTNamespace> {
   return youtubeApiPromise
 }
 
+import type { KaraokeMode } from './karaoke-view'
+
 interface KaraokePlayerProps {
   project: Project
   activeSegmentIndex: number
+  mode: KaraokeMode
+  onExit?: () => void
 }
 
 export function KaraokePlayer({
   project,
   activeSegmentIndex,
+  mode,
+  onExit,
 }: KaraokePlayerProps) {
   const source = project.source
   const videoId = canUseKaraoke(source) ? source.videoId : null
@@ -482,8 +488,9 @@ export function KaraokePlayer({
       if (isBlocked(document.activeElement) || isBlocked(e.target)) return
 
       if (e.key === 'Escape') {
+        if (!onExit) return
         e.preventDefault()
-        useKaraokeStore.getState().exit()
+        onExit()
         return
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return
@@ -513,7 +520,7 @@ export function KaraokePlayer({
 
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [togglePlay, handleStepSegment])
+  }, [togglePlay, handleStepSegment, onExit])
 
   if (!videoId) return null
 
@@ -681,18 +688,22 @@ export function KaraokePlayer({
             <ScrollTextIcon className="size-4" />
           </Button>
 
-          <Button
-            type="button"
-            variant={timingEdit ? 'secondary' : 'ghost'}
-            size="icon-sm"
-            title={timingEdit ? 'Done editing line timing' : 'Edit line timing'}
-            aria-label="Edit line timing"
-            aria-pressed={timingEdit}
-            className={cn('shadow-none', timingEdit && 'text-[var(--brand)]')}
-            onClick={() => useKaraokeStore.getState().toggleTimingEdit()}
-          >
-            <PencilLineIcon className="size-4" />
-          </Button>
+          {mode === 'edit' && (
+            <Button
+              type="button"
+              variant={timingEdit ? 'secondary' : 'ghost'}
+              size="icon-sm"
+              title={
+                timingEdit ? 'Done editing line timing' : 'Edit line timing'
+              }
+              aria-label="Edit line timing"
+              aria-pressed={timingEdit}
+              className={cn('shadow-none', timingEdit && 'text-[var(--brand)]')}
+              onClick={() => useKaraokeStore.getState().toggleTimingEdit()}
+            >
+              <PencilLineIcon className="size-4" />
+            </Button>
+          )}
 
           <Button
             type="button"
@@ -727,16 +738,18 @@ export function KaraokePlayer({
             )}
           </Button>
 
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            title="Exit karaoke mode (Esc)"
-            aria-label="Exit karaoke mode"
-            onClick={() => useKaraokeStore.getState().exit()}
-          >
-            <XIcon className="size-4" />
-          </Button>
+          {onExit && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              title="Exit karaoke mode (Esc)"
+              aria-label="Exit karaoke mode"
+              onClick={onExit}
+            >
+              <XIcon className="size-4" />
+            </Button>
+          )}
         </div>
 
         {loadError && (

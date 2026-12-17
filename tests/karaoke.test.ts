@@ -715,6 +715,7 @@ describe('buildKaraokeBlocks and KaraokeView', () => {
           analysis,
           display: null,
           activeSegmentIndex: 0,
+          mode: 'edit',
         }),
       )
     })
@@ -764,6 +765,7 @@ describe('buildKaraokeBlocks and KaraokeView', () => {
             display: null,
             activeSegmentIndex: 2,
             activeMarker,
+            mode: 'edit',
           }),
         )
       })
@@ -861,6 +863,7 @@ describe('buildKaraokeBlocks and KaraokeView', () => {
             analysis,
             display: null,
             activeSegmentIndex: -1,
+            mode: 'edit',
           }),
         )
       })
@@ -897,6 +900,7 @@ describe('buildKaraokeBlocks and KaraokeView', () => {
             analysis,
             display: null,
             activeSegmentIndex: 0,
+            mode: 'edit',
           }),
         )
       })
@@ -952,6 +956,7 @@ describe('buildKaraokeBlocks and KaraokeView', () => {
             analysis,
             display: null,
             activeSegmentIndex: 0,
+            mode: 'edit',
           }),
         )
       })
@@ -980,6 +985,7 @@ describe('buildKaraokeBlocks and KaraokeView', () => {
             analysis,
             display: null,
             activeSegmentIndex: 1,
+            mode: 'edit',
           }),
         )
       })
@@ -1080,6 +1086,7 @@ describe('buildKaraokeBlocks and KaraokeView', () => {
             analysis,
             display: null,
             activeSegmentIndex: 0,
+            mode: 'edit',
           }),
         )
       })
@@ -1108,6 +1115,7 @@ describe('buildKaraokeBlocks and KaraokeView', () => {
             analysis,
             display: null,
             activeSegmentIndex: 1,
+            mode: 'edit',
           }),
         )
       })
@@ -1203,6 +1211,7 @@ describe('buildKaraokeBlocks and KaraokeView', () => {
             analysis,
             display: null,
             activeSegmentIndex: 0,
+            mode: 'edit',
           }),
         )
       })
@@ -1276,6 +1285,7 @@ describe('buildKaraokeBlocks and KaraokeView', () => {
             analysis,
             display: null,
             activeSegmentIndex: 0,
+            mode: 'edit',
           }),
         )
       })
@@ -1769,6 +1779,7 @@ describe('KaraokePlayer and Document sync integration', () => {
           createElement(KaraokePlayer, {
             project,
             activeSegmentIndex: 0,
+            mode: 'edit',
           }),
         )
         await Promise.resolve()
@@ -1837,10 +1848,12 @@ describe('KaraokePlayer and Document sync integration', () => {
             analysis: getAnalysis(latest.pt, undefined),
             display: null,
             activeSegmentIndex,
+            mode: 'edit',
           }),
           createElement(KaraokePlayer, {
             project: latest,
             activeSegmentIndex,
+            mode: 'edit',
           }),
         ),
       )
@@ -1946,7 +1959,11 @@ describe('KaraokePlayer and Document sync integration', () => {
     const render = (activeSegmentIndex: number) =>
       act(() => {
         root.render(
-          createElement(KaraokePlayer, { project, activeSegmentIndex }),
+          createElement(KaraokePlayer, {
+            project,
+            activeSegmentIndex,
+            mode: 'edit',
+          }),
         )
       })
     const back = () =>
@@ -1984,7 +2001,11 @@ describe('KaraokePlayer and Document sync integration', () => {
     try {
       await act(async () => {
         root.render(
-          createElement(KaraokePlayer, { project, activeSegmentIndex: 0 }),
+          createElement(KaraokePlayer, {
+            project,
+            activeSegmentIndex: 0,
+            mode: 'edit',
+          }),
         )
         await Promise.resolve()
       })
@@ -2100,6 +2121,7 @@ describe('KaraokePlayer and Document sync integration', () => {
           createElement(KaraokePlayer, {
             project,
             activeSegmentIndex: 1,
+            mode: 'edit',
           }),
         )
         await Promise.resolve()
@@ -2158,6 +2180,7 @@ describe('KaraokePlayer and Document sync integration', () => {
           createElement(KaraokePlayer, {
             project,
             activeSegmentIndex: 0,
+            mode: 'edit',
           }),
         )
         await Promise.resolve()
@@ -2422,6 +2445,7 @@ describe('KaraokeView timing edit', () => {
             analysis: getAnalysis(project.pt, lexicon),
             display: null,
             activeSegmentIndex,
+            mode: 'edit',
           }),
         )
       })
@@ -2531,6 +2555,7 @@ describe('KaraokeView timing edit', () => {
             analysis: getAnalysis(project.pt, undefined),
             display: null,
             activeSegmentIndex: -1,
+            mode: 'edit',
           }),
         )
       })
@@ -2617,6 +2642,7 @@ describe('KaraokeView timing edit', () => {
             analysis: getAnalysis(project.pt, undefined),
             display: null,
             activeSegmentIndex: -1,
+            mode: 'edit',
           }),
         )
       })

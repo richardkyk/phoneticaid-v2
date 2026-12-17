@@ -104,11 +104,14 @@ export const Document = () => {
             display={display}
             activeSegmentIndex={activeSegmentIndex}
             activeMarker={activeMarker}
+            mode="edit"
           />
         </div>
         <KaraokePlayer
           project={project}
           activeSegmentIndex={activeSegmentIndex}
+          mode="edit"
+          onExit={() => useKaraokeStore.getState().exit()}
         />
       </div>
     )
