@@ -7,6 +7,7 @@ import {
   compareMarkers,
   defaultMarkerStartMs,
   musicMarkers,
+  segmentSeekMs,
   setLineStartMs,
   stepKaraokeZoom,
 } from '../karaoke'
@@ -32,7 +33,8 @@ interface KaraokeState {
   autoFollow: boolean
   videoVisible: boolean
   zoom: number
-  timingEdit: boolean
+  preview: boolean
+  selectedKey: string | null
   seekRequest: KaraokeSeekRequest | null
   playToggleSeq: number
   // counts the times playback started, not counting it picking up again
@@ -54,7 +56,9 @@ interface KaraokeState {
   setAutoFollow: (enabled: boolean) => void
   toggleAutoFollow: () => void
   toggleVideoVisible: () => void
-  toggleTimingEdit: () => void
+  setPreview: (preview: boolean) => void
+  togglePreview: () => void
+  setSelectedKey: (key: string | null) => void
   setZoom: (zoom: number) => void
   zoomIn: () => void
   zoomOut: () => void
@@ -79,7 +83,8 @@ export const useKaraokeStore = create<KaraokeState>()(
       autoFollow: true,
       videoVisible: true,
       zoom: 1,
-      timingEdit: false,
+      preview: false,
+      selectedKey: null,
       seekRequest: null,
       playToggleSeq: 0,
       playStartSeq: 0,
@@ -93,7 +98,8 @@ export const useKaraokeStore = create<KaraokeState>()(
           currentMs: 0,
           durationMs: 0,
           autoFollow: true,
-          timingEdit: false,
+          preview: false,
+          selectedKey: null,
           seekRequest: null,
         }),
 
@@ -105,7 +111,8 @@ export const useKaraokeStore = create<KaraokeState>()(
           ended: false,
           currentMs: 0,
           durationMs: 0,
-          timingEdit: false,
+          preview: false,
+          selectedKey: null,
           seekRequest: null,
         }),
 
@@ -142,8 +149,11 @@ export const useKaraokeStore = create<KaraokeState>()(
       toggleVideoVisible: () =>
         set((state) => ({ videoVisible: !state.videoVisible })),
 
-      toggleTimingEdit: () =>
-        set((state) => ({ timingEdit: !state.timingEdit })),
+      setPreview: (preview) => set({ preview }),
+
+      togglePreview: () => set((state) => ({ preview: !state.preview })),
+
+      setSelectedKey: (selectedKey) => set({ selectedKey }),
 
       setZoom: (zoom) => {
         const next = clampKaraokeZoom(zoom)
@@ -279,6 +289,22 @@ export function retimeMusicMarker(index: number, startMs: number) {
         : marker,
     ),
   )
+}
+
+// Nudges a line or marker's start time. Replays from the new start only when
+// playback is currently running; when paused, leaves playback position alone.
+export function nudgeTimingStart(
+  startMs: number,
+  deltaMs: number,
+  syncOffsetMs: number,
+  onSetStart: (ms: number) => void,
+) {
+  const nextMs = Math.max(0, startMs + deltaMs)
+  onSetStart(nextMs)
+  const karaoke = useKaraokeStore.getState()
+  if (karaoke.playing) {
+    karaoke.requestSeek(segmentSeekMs(nextMs, syncOffsetMs))
+  }
 }
 
 // Exit Karaoke mode if the active project changes, starts importing, or loses

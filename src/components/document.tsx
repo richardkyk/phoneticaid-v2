@@ -39,6 +39,7 @@ export const Document = () => {
   const project = useProjectsStore((state) => state.getActiveProject())
   const karaokeStoreActive = useKaraokeStore((state) => state.active)
   const karaokeProjectId = useKaraokeStore((state) => state.projectId)
+  const karaokePreview = useKaraokeStore((state) => state.preview)
   const karaokeAvailable = canUseKaraoke(project.source) && !project.importJob
   const karaokeActive =
     karaokeStoreActive && karaokeProjectId === project.id && karaokeAvailable
@@ -94,6 +95,7 @@ export const Document = () => {
   }, [karaokeStoreActive, karaokeProjectId, project.id, karaokeAvailable])
 
   if (karaokeActive) {
+    const mode = karaokePreview ? 'view' : 'edit'
     return (
       <div className="relative flex min-h-full flex-1 flex-col bg-[var(--paper-bg)]">
         <div className="relative flex-1">
@@ -104,13 +106,14 @@ export const Document = () => {
             display={display}
             activeSegmentIndex={activeSegmentIndex}
             activeMarker={activeMarker}
-            mode="edit"
+            mode={mode}
           />
         </div>
         <KaraokePlayer
           project={project}
           activeSegmentIndex={activeSegmentIndex}
-          mode="edit"
+          mode={mode}
+          onTogglePreview={() => useKaraokeStore.getState().togglePreview()}
           onExit={() => useKaraokeStore.getState().exit()}
         />
       </div>

@@ -1,5 +1,6 @@
 import { AppHeader } from '@/components/app-header'
 import { Document } from '@/components/document'
+import { KaraokeTimingPanel } from '@/components/karaoke-timing-panel'
 import { SettingsPanel } from '@/components/settings-panel'
 import { VersionHistoryDialog } from '@/components/version-history-dialog'
 import { Button } from '@/components/ui/button'
@@ -41,6 +42,7 @@ function Workspace() {
   const importJob = project?.importJob
   const karaokeStoreActive = useKaraokeStore((s) => s.active)
   const karaokeProjectId = useKaraokeStore((s) => s.projectId)
+  const karaokePreview = useKaraokeStore((s) => s.preview)
   const karaokeActive = Boolean(
     project &&
     karaokeStoreActive &&
@@ -48,6 +50,7 @@ function Workspace() {
     canUseKaraoke(project.source) &&
     !project.importJob,
   )
+  const hideSidePanel = karaokeActive && karaokePreview
   const [retrying, setRetrying] = useState(false)
   const [drawerEl, setDrawerEl] = useState<HTMLDivElement | null>(null)
 
@@ -143,6 +146,12 @@ function Workspace() {
   }, [])
 
   useEffect(() => {
+    if (hideSidePanel) {
+      useUiStore.getState().setSettingsDrawerOpen(false)
+    }
+  }, [hideSidePanel])
+
+  useEffect(() => {
     return () => {
       useKaraokeStore.getState().exit()
     }
@@ -200,13 +209,14 @@ function Workspace() {
             <Document />
           )}
         </div>
-        {!narrow && settingsOpen && (
-          <SettingsPanel
-            className={
-              karaokeActive ? 'sticky top-12 h-[calc(100dvh-3rem)]' : undefined
-            }
-          />
-        )}
+        {!narrow &&
+          settingsOpen &&
+          !hideSidePanel &&
+          (karaokeActive ? (
+            <KaraokeTimingPanel className="sticky top-12 h-[calc(100dvh-3rem)]" />
+          ) : (
+            <SettingsPanel />
+          ))}
         {/* on narrow screens it's a drawer from the bottom, leaving the top
         of the page in view. The pages can still be panned and zoomed under
         it, and tapping them closes it (see editor.tsx) */}
@@ -218,22 +228,32 @@ function Workspace() {
             // the page is already fixed, so its body needn't be on Safari
             noBodyStyles
             repositionInputs={false}
-            open={drawerOpen}
-            onOpenChange={(open) =>
+            open={drawerOpen && !hideSidePanel}
+            onOpenChange={(open) => {
+              if (hideSidePanel) return
               useUiStore.getState().setSettingsDrawerOpen(open)
-            }
+            }}
           >
             <DrawerContent
               ref={setDrawerEl}
               className="h-[66dvh] bg-sidebar data-[vaul-drawer-direction=bottom]:mt-0 data-[vaul-drawer-direction=bottom]:max-h-none print:hidden"
               aria-describedby={undefined}
             >
-              <DrawerTitle className="sr-only">Settings</DrawerTitle>
-              <SettingsPanel
-                className="min-h-0 w-full flex-1 border-l-0"
-                inDrawer
-                bottomInset="env(safe-area-inset-bottom)"
-              />
+              <DrawerTitle className="sr-only">
+                {karaokeActive ? 'Timing' : 'Settings'}
+              </DrawerTitle>
+              {karaokeActive ? (
+                <KaraokeTimingPanel
+                  className="min-h-0 w-full flex-1 border-l-0"
+                  bottomInset="env(safe-area-inset-bottom)"
+                />
+              ) : (
+                <SettingsPanel
+                  className="min-h-0 w-full flex-1 border-l-0"
+                  inDrawer
+                  bottomInset="env(safe-area-inset-bottom)"
+                />
+              )}
             </DrawerContent>
           </Drawer>
         )}

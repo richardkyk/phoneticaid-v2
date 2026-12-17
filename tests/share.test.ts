@@ -373,9 +373,6 @@ describe('Karaoke view mode and SharedKaraokePage', () => {
       pinyinMode: 'all' as const,
     }
 
-    // Even if timingEdit is toggled on in the store, mode="view" stays read-only
-    useKaraokeStore.setState({ timingEdit: true })
-
     const host = document.createElement('div')
     document.body.appendChild(host)
     const root = createRoot(host)
@@ -403,11 +400,10 @@ describe('Karaoke view mode and SharedKaraokePage', () => {
         )
       })
 
-      expect(host.querySelector('[data-karaoke-timing]')).toBeNull()
+      expect(host.querySelector('[data-karaoke-selected]')).toBeNull()
       expect(host.querySelector('[data-karaoke-sync-controls]')).toBeNull()
-      expect(
-        host.querySelector('button[aria-label="Edit line timing"]'),
-      ).toBeNull()
+      expect(host.querySelector('button[aria-label="Preview"]')).toBeNull()
+      expect(host.querySelector('button[aria-label="Exit preview"]')).toBeNull()
       expect(
         host.querySelector('button[aria-label="Exit karaoke mode"]'),
       ).toBeNull()

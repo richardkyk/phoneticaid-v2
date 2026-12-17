@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ALargeSmallIcon,
+  EyeIcon,
   PauseIcon,
-  PencilLineIcon,
   PlayIcon,
   ScrollTextIcon,
   VideoIcon,
@@ -152,6 +152,7 @@ interface KaraokePlayerProps {
   project: Project
   activeSegmentIndex: number
   mode: KaraokeMode
+  onTogglePreview?: () => void
   onExit?: () => void
 }
 
@@ -159,6 +160,7 @@ export function KaraokePlayer({
   project,
   activeSegmentIndex,
   mode,
+  onTogglePreview,
   onExit,
 }: KaraokePlayerProps) {
   const source = project.source
@@ -171,7 +173,6 @@ export function KaraokePlayer({
   const currentMs = useKaraokeStore((s) => s.currentMs)
   const durationMs = useKaraokeStore((s) => s.durationMs)
   const playbackRate = useKaraokeStore((s) => s.playbackRate)
-  const timingEdit = useKaraokeStore((s) => s.timingEdit)
   const autoFollow = useKaraokeStore((s) => s.autoFollow)
   const videoVisible = useKaraokeStore((s) => s.videoVisible)
   const zoom = useKaraokeStore((s) => s.zoom)
@@ -688,20 +689,21 @@ export function KaraokePlayer({
             <ScrollTextIcon className="size-4" />
           </Button>
 
-          {mode === 'edit' && (
+          {onTogglePreview && (
             <Button
               type="button"
-              variant={timingEdit ? 'secondary' : 'ghost'}
+              variant={mode === 'view' ? 'secondary' : 'ghost'}
               size="icon-sm"
-              title={
-                timingEdit ? 'Done editing line timing' : 'Edit line timing'
-              }
-              aria-label="Edit line timing"
-              aria-pressed={timingEdit}
-              className={cn('shadow-none', timingEdit && 'text-[var(--brand)]')}
-              onClick={() => useKaraokeStore.getState().toggleTimingEdit()}
+              title={mode === 'view' ? 'Exit preview' : 'Preview'}
+              aria-label={mode === 'view' ? 'Exit preview' : 'Preview'}
+              aria-pressed={mode === 'view'}
+              className={cn(
+                'shadow-none',
+                mode === 'view' && 'text-[var(--brand)]',
+              )}
+              onClick={onTogglePreview}
             >
-              <PencilLineIcon className="size-4" />
+              <EyeIcon className="size-4" />
             </Button>
           )}
 

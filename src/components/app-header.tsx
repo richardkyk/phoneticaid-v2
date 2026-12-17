@@ -167,7 +167,7 @@ function DesktopQuickActions() {
   const karaokeActive = useKaraokeStore(
     (state) => state.active && state.projectId === activeId,
   )
-  const timingEdit = useKaraokeStore((state) => state.timingEdit)
+  const preview = useKaraokeStore((state) => state.preview)
   const pastLength = useHistoryStore((state) => state.past.length)
   const futureLength = useHistoryStore((state) => state.future.length)
   const activeStyle = useActiveTextStyle()
@@ -219,7 +219,7 @@ function DesktopQuickActions() {
 
   return (
     <>
-      {(!karaokeActive || timingEdit) && (
+      {(!karaokeActive || !preview) && (
         <>
           <Button
             variant="ghost"
@@ -440,9 +440,9 @@ function MobileQuickActions() {
   const focused = useCursorStore((state) => state.focused)
   const pastLength = useHistoryStore((state) => state.past.length)
   const futureLength = useHistoryStore((state) => state.future.length)
-  const timingEdit = useKaraokeStore((state) => state.timingEdit)
+  const preview = useKaraokeStore((state) => state.preview)
   const showUndoRedo = karaokeActive
-    ? timingEdit
+    ? !preview
     : focused || pastLength > 0 || futureLength > 0
   const showPinyin = useDocumentStore((state) => state.showPinyin)
   const pinyinMode = useDocumentStore((state) => state.pinyinMode)
@@ -671,21 +671,36 @@ function ProjectSwitcher({
 
 function SettingsToggle() {
   const narrow = useIsMobile()
+  const activeId = useProjectsStore((state) => state.activeId)
+  const karaokeActive = useKaraokeStore(
+    (state) => state.active && state.projectId === activeId,
+  )
+  const preview = useKaraokeStore((state) => state.preview)
   const open = useUiStore((state) =>
     narrow ? state.settingsDrawerOpen : state.settingsOpen,
   )
+  if (karaokeActive && preview) return null
+
   const toggle = () => {
     const ui = useUiStore.getState()
     if (narrow) ui.setSettingsDrawerOpen(!ui.settingsDrawerOpen)
     else ui.toggleSettings()
   }
 
+  const label = karaokeActive
+    ? open
+      ? 'Hide timing'
+      : 'Show timing'
+    : open
+      ? 'Hide settings'
+      : 'Show settings'
+
   return (
     <Button
       variant={open ? 'secondary' : 'ghost'}
       size="icon-sm"
       onClick={toggle}
-      title={open ? 'Hide settings' : 'Show settings'}
+      title={label}
       className={cn('shadow-none')}
     >
       <PanelRightIcon />

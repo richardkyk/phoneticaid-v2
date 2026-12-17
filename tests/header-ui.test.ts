@@ -538,7 +538,7 @@ describe('AppHeader responsive layout and actions', () => {
     expect(findMenuItem('Rename project')).toBeUndefined()
   })
 
-  it('shows Undo and Redo on mobile when focused or when history is non-empty, and hides them during karaoke', () => {
+  it('shows Undo and Redo on mobile when focused or when history is non-empty, keeps them in karaoke edit mode, and hides them during preview', () => {
     const project = resetStores('History Project')
 
     act(() => {
@@ -579,6 +579,12 @@ describe('AppHeader responsive layout and actions', () => {
 
     act(() => {
       useKaraokeStore.getState().enter(project.id)
+    })
+    expect(container.querySelector('button[aria-label="Undo"]')).not.toBeNull()
+    expect(container.querySelector('button[aria-label="Redo"]')).not.toBeNull()
+
+    act(() => {
+      useKaraokeStore.getState().setPreview(true)
     })
     expect(container.querySelector('button[aria-label="Undo"]')).toBeNull()
     expect(container.querySelector('button[aria-label="Redo"]')).toBeNull()

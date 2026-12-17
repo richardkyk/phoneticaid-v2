@@ -738,3 +738,67 @@ export function setLineStartMs(
   }
   return next
 }
+
+export const karaokeLineKey = (charStart: number) => `line-${charStart}`
+export const karaokeMarkerKey = (at: number) => `marker-${at}`
+
+export type KaraokeTimingItem =
+  | {
+      kind: 'line'
+      key: string
+      block: KaraokeLyricBlock
+      outOfOrder: boolean
+    }
+  | {
+      kind: 'marker'
+      key: string
+      markerIndex: number
+      marker: MusicMarker
+      outOfOrder: boolean
+    }
+
+// Interleaves lyric blocks and music markers in display order with stable keys.
+export function buildKaraokeTimingItems(
+  blocks: ReadonlyArray<KaraokeLyricBlock>,
+  segments: ReadonlyArray<TranscriptSegment>,
+  markers: ReadonlyArray<MusicMarker>,
+): Array<KaraokeTimingItem> {
+  const outOfOrder = outOfOrderSegments(segments)
+  const items: Array<KaraokeTimingItem> = []
+  let nextMarker = 0
+
+  for (const block of blocks) {
+    while (
+      nextMarker < markers.length &&
+      markers[nextMarker].at <= block.charStart
+    ) {
+      const markerIndex = nextMarker++
+      const marker = markers[markerIndex]
+      items.push({
+        kind: 'marker',
+        key: karaokeMarkerKey(marker.at),
+        markerIndex,
+        marker,
+        outOfOrder: !isMarkerInOrder(segments, marker),
+      })
+    }
+    items.push({
+      kind: 'line',
+      key: karaokeLineKey(block.charStart),
+      block,
+      outOfOrder: block.startsSegment && outOfOrder.has(block.segmentIndex),
+    })
+  }
+  while (nextMarker < markers.length) {
+    const markerIndex = nextMarker++
+    const marker = markers[markerIndex]
+    items.push({
+      kind: 'marker',
+      key: karaokeMarkerKey(marker.at),
+      markerIndex,
+      marker,
+      outOfOrder: !isMarkerInOrder(segments, marker),
+    })
+  }
+  return items
+}

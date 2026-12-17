@@ -6,6 +6,7 @@ import { Document } from '@/components/document'
 import { Editor } from '@/components/editor'
 import { KaraokeHighlight } from '@/components/grid'
 import { KaraokePlayer } from '@/components/karaoke-player'
+import { KaraokeTimingPanel } from '@/components/karaoke-timing-panel'
 import { KaraokeView } from '@/components/karaoke-view'
 import { parseLexicon, useLexiconStore } from '@/lib/hsk'
 import {
@@ -61,9 +62,31 @@ import { useReadingsStore } from '@/lib/stores/readings-store'
 import { useProjectsStore } from '@/lib/stores/projects-store'
 import type { Project } from '@/lib/stores/projects-store'
 import { useRevealStore } from '@/lib/stores/reveal-store'
+import { useSyncStore } from '@/lib/stores/sync-store'
 import { useUiStore } from '@/lib/stores/ui-store'
+import { getProjectShare, setProjectShare } from '@/lib/share/functions'
 import { MAX_SYNC_OFFSET_MS, projectSourceSchema } from '@/lib/transcribe/types'
 import type { ProjectSource, TranscriptSegment } from '@/lib/transcribe/types'
+
+const useSessionMock = vi.fn<
+  () => { data: { user: { id: string } } | null; isPending: boolean }
+>(() => ({ data: null, isPending: false }))
+
+vi.mock('@/lib/auth-client', () => ({
+  authClient: {
+    useSession: () => useSessionMock(),
+  },
+}))
+
+vi.mock('@/lib/share/functions', () => ({
+  getProjectShare: vi.fn(),
+  setProjectShare: vi.fn(),
+  getSharedProject: vi.fn(),
+}))
+
+vi.mock('@/lib/sync/functions', () => ({
+  sync: vi.fn(),
+}))
 
 ;(
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -1855,6 +1878,7 @@ describe('KaraokePlayer and Document sync integration', () => {
             activeSegmentIndex,
             mode: 'edit',
           }),
+          createElement(KaraokeTimingPanel),
         ),
       )
     }
@@ -1868,10 +1892,9 @@ describe('KaraokePlayer and Document sync integration', () => {
         yt.emitReady()
       })
 
-      // The shift for every line shows at the top while editing timing
-      expect(host.querySelector('[data-karaoke-sync-controls]')).toBeNull()
+      // Select line 0 so its start time is shown in the timing panel
       act(() => {
-        useKaraokeStore.getState().toggleTimingEdit()
+        useKaraokeStore.getState().setSelectedKey('line-0')
         renderPlayer(0)
       })
       expect(host.querySelector('[data-karaoke-sync-controls]')).not.toBeNull()
@@ -2408,12 +2431,18 @@ describe('out-of-order line times', () => {
   })
 })
 
-describe('KaraokeView timing edit', () => {
+describe('KaraokeView and KaraokeTimingPanel', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    useSessionMock.mockReturnValue({ data: null, isPending: false })
+    useSyncStore.setState({ userId: null })
+  })
+
   afterEach(() => {
     useKaraokeStore.getState().exit()
   })
 
-  it('picks a reading in place, keeping the edited row while the song plays on', () => {
+  it('picks a reading in place and keeps the selected row while the song plays on', () => {
     const text = '你好\n世界'
     const segments: Array<TranscriptSegment> = [
       { startMs: 1000, endMs: 0, charStart: 0, charEnd: 2 },
@@ -2425,7 +2454,6 @@ describe('KaraokeView timing edit', () => {
     }
     useProjectsStore.setState({ projects: [project], activeId: 'p-pick' })
     useKaraokeStore.getState().enter('p-pick')
-    act(() => useKaraokeStore.getState().toggleTimingEdit())
     const lexicon = parseLexicon('你好\tnǐ hǎo\t1\n世界\tshì jiè\t1\n')
     const doc = {
       ...useDocumentStore.getState(),
@@ -2439,50 +2467,53 @@ describe('KaraokeView timing edit', () => {
     const render = (activeSegmentIndex: number) =>
       act(() => {
         root.render(
-          createElement(KaraokeView, {
-            project,
-            document: doc,
-            analysis: getAnalysis(project.pt, lexicon),
-            display: null,
-            activeSegmentIndex,
-            mode: 'edit',
-          }),
+          createElement(
+            Fragment,
+            null,
+            createElement(KaraokeView, {
+              project,
+              document: doc,
+              analysis: getAnalysis(project.pt, lexicon),
+              display: null,
+              activeSegmentIndex,
+              mode: 'edit',
+            }),
+            createElement(KaraokeTimingPanel),
+          ),
         )
       })
     const pinyin = (index: number) =>
       host.querySelector<HTMLElement>(`[data-karaoke-pinyin="${index}"]`)!
-    // shown on touch screens (jsdom has no hover)
-    const shownOnTouch = (line: number) =>
-      host
-        .querySelectorAll('[data-karaoke-timing]')
-        [line].className.includes('[@media(hover:none)]:opacity-100')
-    const pinned = (line: number) =>
-      / opacity-100/.test(
-        host.querySelectorAll('[data-karaoke-timing]')[line].className,
-      )
 
     try {
       render(0)
-      // only the playing row's pinyin opens the picker; another row's tap
-      // still plays that line
+      // On touch screens (jsdom has no hover), tapping an unselected inactive
+      // row's pinyin selects and plays that line instead of opening the picker
       act(() => pinyin(3).click())
       expect(useReadingsStore.getState().picking).toBeNull()
       expect(useKaraokeStore.getState().seekRequest?.ms).toBe(4000)
+      expect(useKaraokeStore.getState().selectedKey).toBe('line-3')
 
-      expect(useKaraokeStore.getState().autoFollow).toBe(true)
+      // Tapping pinyin on the active row opens the reading picker and selects it
       act(() => pinyin(1).click())
       expect(useReadingsStore.getState().picking).toBe(1)
-      // still in karaoke, with the picker under the pinyin
+      expect(useKaraokeStore.getState().selectedKey).toBe('line-0')
       expect(useKaraokeStore.getState().active).toBe(true)
       expect(host.textContent).toContain('好')
-      // editing the row stops following, and keeps its pill when the next
-      // line starts
-      expect(useKaraokeStore.getState().autoFollow).toBe(false)
-      render(1)
-      expect(pinned(0)).toBe(true)
-      expect(shownOnTouch(1)).toBe(false)
 
-      // tapping the same pinyin again closes it
+      // Playback moving on does not change the panel's selected row
+      render(1)
+      expect(useKaraokeStore.getState().selectedKey).toBe('line-0')
+      expect(
+        host
+          .querySelector<HTMLElement>('[data-karaoke-line="0"]')!
+          .hasAttribute('data-karaoke-selected'),
+      ).toBe(true)
+      expect(
+        host.querySelector('[data-karaoke-selected-text]')?.textContent,
+      ).toBe('你好')
+
+      // Tapping the same pinyin again closes it
       act(() => {
         pinyin(1).dispatchEvent(
           new PointerEvent('pointerdown', { bubbles: true }),
@@ -2493,30 +2524,13 @@ describe('KaraokeView timing edit', () => {
       act(() => pinyin(1).click())
       expect(useReadingsStore.getState().picking).toBe(1)
 
-      // pressing elsewhere closes the picker
+      // Pressing elsewhere closes the picker
       act(() => {
         document.body.dispatchEvent(
           new PointerEvent('pointerdown', { bubbles: true }),
         )
       })
       expect(useReadingsStore.getState().picking).toBeNull()
-
-      // following again lets the pill go with the song
-      act(() => useKaraokeStore.getState().setAutoFollow(true))
-      render(1)
-      expect(pinned(0)).toBe(false)
-      expect(shownOnTouch(1)).toBe(true)
-
-      // nudging a row keeps it too
-      act(() =>
-        host
-          .querySelectorAll('[data-karaoke-timing]')[1]
-          .querySelector<HTMLButtonElement>('button[aria-label="Start later"]')!
-          .click(),
-      )
-      expect(useKaraokeStore.getState().autoFollow).toBe(false)
-      render(0)
-      expect(pinned(1)).toBe(true)
     } finally {
       act(() => root.unmount())
       useReadingsStore.getState().setPicking(null)
@@ -2524,7 +2538,7 @@ describe('KaraokeView timing edit', () => {
     }
   })
 
-  it('adds, retimes and removes music markers, undoably', () => {
+  it('adds, retimes and removes music markers from the timing panel, undoably', () => {
     // a 10s intro and a long gap after line 1 are found from the timing
     const text = '一二三\n四五六\n七八九\n十十十'
     const segments: Array<TranscriptSegment> = [
@@ -2541,7 +2555,6 @@ describe('KaraokeView timing edit', () => {
     useProjectsStore.setState({ projects: [project], activeId: 'p-markers' })
     useKaraokeStore.getState().enter('p-markers')
     useKaraokeStore.getState().setAutoFollow(false)
-    act(() => useKaraokeStore.getState().toggleTimingEdit())
 
     const host = document.createElement('div')
     document.body.appendChild(host)
@@ -2549,14 +2562,19 @@ describe('KaraokeView timing edit', () => {
     const render = () =>
       act(() => {
         root.render(
-          createElement(KaraokeView, {
-            project: useProjectsStore.getState().getActiveProject(),
-            document: useDocumentStore.getState(),
-            analysis: getAnalysis(project.pt, undefined),
-            display: null,
-            activeSegmentIndex: -1,
-            mode: 'edit',
-          }),
+          createElement(
+            Fragment,
+            null,
+            createElement(KaraokeView, {
+              project: useProjectsStore.getState().getActiveProject(),
+              document: useDocumentStore.getState(),
+              analysis: getAnalysis(project.pt, undefined),
+              display: null,
+              activeSegmentIndex: -1,
+              mode: 'edit',
+            }),
+            createElement(KaraokeTimingPanel),
+          ),
         )
       })
     const saved = () =>
@@ -2570,48 +2588,52 @@ describe('KaraokeView timing edit', () => {
       render()
     }
 
-    render()
-    expect(shown()).toEqual([0, 7])
-    expect(saved()).toBeUndefined()
-    // a marker already follows line 1, so it can't get another
-    expect(
-      host.querySelector<HTMLButtonElement>(
-        '[data-karaoke-timing="4"] button[aria-label="Add music marker after this line"]',
-      )!.disabled,
-    ).toBe(true)
+    try {
+      render()
+      expect(shown()).toEqual([0, 7])
+      expect(saved()).toBeUndefined()
 
-    // adding one after line 2 keeps the found ones; it starts halfway to
-    // line 3 since there is no gap
-    click(
-      '[data-karaoke-timing="8"] button[aria-label="Add music marker after this line"]',
-    )
-    expect(saved()).toEqual([
-      { at: 0, startMs: 0 },
-      { at: 7, startMs: 17500 },
-      { at: 11, startMs: 31500 },
-    ])
-    expect(shown()).toEqual([0, 7, 11])
+      // Select line 1 (charStart 4): a marker already follows it at 7
+      click('[data-karaoke-line="4"]')
+      expect(
+        host.querySelector<HTMLButtonElement>(
+          'button[aria-label="Add music marker after this line"]',
+        )!.disabled,
+      ).toBe(true)
 
-    click('[data-karaoke-marker-timing="11"] button[aria-label="Start later"]')
-    expect(saved()![2].startMs).toBe(31600)
+      // Select line 2 (charStart 8) and add a marker after it
+      click('[data-karaoke-line="8"]')
+      click('button[aria-label="Add music marker after this line"]')
+      expect(saved()).toEqual([
+        { at: 0, startMs: 0 },
+        { at: 7, startMs: 17500 },
+        { at: 11, startMs: 31500 },
+      ])
+      expect(shown()).toEqual([0, 7, 11])
+      expect(useKaraokeStore.getState().selectedKey).toBe('marker-11')
 
-    click(
-      '[data-karaoke-marker-timing="0"] button[aria-label="Remove music marker"]',
-    )
-    expect(shown()).toEqual([7, 11])
+      // Nudge the newly added marker later
+      click('button[aria-label="Start later"]')
+      expect(saved()![2].startMs).toBe(31600)
 
-    act(() => useHistoryStore.getState().undo())
-    act(() => useHistoryStore.getState().undo())
-    act(() => useHistoryStore.getState().undo())
-    render()
-    expect(saved()).toBeUndefined()
-    expect(shown()).toEqual([0, 7])
+      // Tap intro marker (at 0) and remove it
+      click('[data-karaoke-marker="0"]')
+      click('button[aria-label="Remove music marker"]')
+      expect(shown()).toEqual([7, 11])
 
-    act(() => root.unmount())
-    host.remove()
+      act(() => useHistoryStore.getState().undo())
+      act(() => useHistoryStore.getState().undo())
+      act(() => useHistoryStore.getState().undo())
+      render()
+      expect(saved()).toBeUndefined()
+      expect(shown()).toEqual([0, 7])
+    } finally {
+      act(() => root.unmount())
+      host.remove()
+    }
   })
 
-  it('nudges and sets line starts from the current time, undoably', () => {
+  it('nudges silently when paused, replays when playing, sets to now, flags out-of-order, and steps prev/next', () => {
     const text = '你好世界\n今天天气很好'
     const segments: Array<TranscriptSegment> = [
       { startMs: 1000, endMs: 3000, charStart: 0, charEnd: 4 },
@@ -2628,7 +2650,6 @@ describe('KaraokeView timing edit', () => {
     useProjectsStore.setState({ projects: [project], activeId: 'p-timing' })
     useKaraokeStore.getState().enter('p-timing')
     useKaraokeStore.getState().setAutoFollow(false)
-    act(() => useKaraokeStore.getState().toggleTimingEdit())
 
     const host = document.createElement('div')
     document.body.appendChild(host)
@@ -2636,14 +2657,19 @@ describe('KaraokeView timing edit', () => {
     const render = () =>
       act(() => {
         root.render(
-          createElement(KaraokeView, {
-            project: useProjectsStore.getState().getActiveProject(),
-            document: useDocumentStore.getState(),
-            analysis: getAnalysis(project.pt, undefined),
-            display: null,
-            activeSegmentIndex: -1,
-            mode: 'edit',
-          }),
+          createElement(
+            Fragment,
+            null,
+            createElement(KaraokeView, {
+              project: useProjectsStore.getState().getActiveProject(),
+              document: useDocumentStore.getState(),
+              analysis: getAnalysis(project.pt, undefined),
+              display: null,
+              activeSegmentIndex: -1,
+              mode: 'edit',
+            }),
+            createElement(KaraokeTimingPanel),
+          ),
         )
       })
     const starts = () =>
@@ -2651,56 +2677,217 @@ describe('KaraokeView timing edit', () => {
         .getState()
         .getActiveProject()
         .source!.segments!.map((s) => s.startMs)
-    const lineButton = (line: number, label: string) =>
-      host
-        .querySelectorAll('[data-karaoke-timing]')
-        [line].querySelector<HTMLButtonElement>(
-          `button[aria-label="${label}"]`,
-        )!
+    const panelButton = (label: string) =>
+      host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
 
-    render()
-    // shown with the +0.2s sync offset, as playback uses them
-    expect(
-      Array.from(host.querySelectorAll('[data-karaoke-line-start]')).map(
-        (el) => el.textContent,
-      ),
-    ).toEqual(['0:01.2', '0:04.2'])
+    try {
+      render()
+      // Empty selection shows hint
+      expect(host.textContent).toContain('Tap a line or instrumental break')
 
-    const toggles = useKaraokeStore.getState().playToggleSeq
-    act(() => lineButton(1, 'Start earlier').click())
-    expect(starts()).toEqual([1000, 3900])
-    // replays from the new start, shifted by the +0.2s sync offset
-    expect(useKaraokeStore.getState().seekRequest?.ms).toBe(4100)
-    expect(useKaraokeStore.getState().playToggleSeq).toBe(toggles + 1)
-
-    // "Now" at 5.0s playback with a +0.2s offset means the line starts at 4.8s
-    useKaraokeStore.setState({ currentMs: 5000 })
-    render()
-    act(() => lineButton(1, 'Start this line now').click())
-    expect(starts()).toEqual([1000, 4800])
-
-    const flagged = () =>
-      Array.from(host.querySelectorAll('[data-karaoke-line-start]')).map((el) =>
-        el.hasAttribute('data-karaoke-out-of-order'),
+      // Next selects the first line, showing start with +0.2s sync offset
+      act(() => panelButton('Next line').click())
+      render()
+      expect(useKaraokeStore.getState().selectedKey).toBe('line-0')
+      expect(host.querySelector('[data-karaoke-line-start]')?.textContent).toBe(
+        '0:01.2',
       )
-    expect(flagged()).toEqual([false, false])
 
-    // "Now" before the line above is allowed but flags the line
-    useKaraokeStore.setState({ currentMs: 700 })
-    render()
-    act(() => lineButton(1, 'Start this line now').click())
-    expect(starts()).toEqual([1000, 500])
-    render()
-    expect(flagged()).toEqual([false, true])
+      // Next steps to line 1
+      act(() => panelButton('Next line').click())
+      render()
+      expect(useKaraokeStore.getState().selectedKey).toBe('line-5')
+      expect(host.querySelector('[data-karaoke-line-start]')?.textContent).toBe(
+        '0:04.2',
+      )
 
-    act(() => useHistoryStore.getState().undo())
-    expect(starts()).toEqual([1000, 4800])
-    act(() => useHistoryStore.getState().undo())
-    expect(starts()).toEqual([1000, 3900])
-    act(() => useHistoryStore.getState().undo())
-    expect(starts()).toEqual([1000, 4000])
+      // While PAUSED, nudging updates startMs without seeking or starting playback
+      expect(useKaraokeStore.getState().playing).toBe(false)
+      const prevSeek = useKaraokeStore.getState().seekRequest
+      const prevToggles = useKaraokeStore.getState().playToggleSeq
+      act(() => panelButton('Start earlier').click())
+      expect(starts()).toEqual([1000, 3900])
+      expect(useKaraokeStore.getState().seekRequest).toBe(prevSeek)
+      expect(useKaraokeStore.getState().playToggleSeq).toBe(prevToggles)
 
-    act(() => root.unmount())
-    host.remove()
+      // While PLAYING, nudging updates startMs AND seeks to the new start + syncOffset
+      act(() => useKaraokeStore.getState().setPlaybackState({ playing: true }))
+      act(() => panelButton('Start earlier').click())
+      expect(starts()).toEqual([1000, 3800])
+      expect(useKaraokeStore.getState().seekRequest?.ms).toBe(4000)
+      expect(useKaraokeStore.getState().playToggleSeq).toBe(prevToggles)
+
+      // "Now" at 5.0s playback with a +0.2s offset sets line start to 4.8s
+      useKaraokeStore.setState({ currentMs: 5000 })
+      render()
+      act(() => panelButton('Start this line now').click())
+      expect(starts()).toEqual([1000, 4800])
+      render()
+      expect(
+        host.querySelector('[data-karaoke-out-of-order-warning]'),
+      ).toBeNull()
+
+      // "Now" before line 0 flags out-of-order warning in the panel
+      useKaraokeStore.setState({ currentMs: 700 })
+      render()
+      act(() => panelButton('Start this line now').click())
+      expect(starts()).toEqual([1000, 500])
+      render()
+      expect(
+        host.querySelector('[data-karaoke-out-of-order-warning]'),
+      ).not.toBeNull()
+
+      // Undo walks back all 4 timing edits
+      act(() => useHistoryStore.getState().undo())
+      expect(starts()).toEqual([1000, 4800])
+      act(() => useHistoryStore.getState().undo())
+      expect(starts()).toEqual([1000, 3800])
+      act(() => useHistoryStore.getState().undo())
+      expect(starts()).toEqual([1000, 3900])
+      act(() => useHistoryStore.getState().undo())
+      expect(starts()).toEqual([1000, 4000])
+
+      // Previous steps back to line 0
+      act(() => panelButton('Previous line').click())
+      expect(useKaraokeStore.getState().selectedKey).toBe('line-0')
+    } finally {
+      act(() => root.unmount())
+      host.remove()
+    }
+  })
+
+  it('disables share when signed out and rotates share links when signed in and syncing', async () => {
+    const project = makeProject('p-share', youtubeSource())
+    useProjectsStore.setState({ projects: [project], activeId: project.id })
+    useKaraokeStore.getState().enter(project.id)
+
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+
+    try {
+      // Signed out: switch is disabled with "Sign in to share"
+      await act(async () => {
+        root.render(createElement(KaraokeTimingPanel))
+        await Promise.resolve()
+      })
+      const disabledSwitch = host.querySelector<HTMLButtonElement>(
+        '#karaoke-share-toggle',
+      )!
+      expect(disabledSwitch.disabled).toBe(true)
+      expect(host.textContent).toContain('Sign in to share')
+
+      // Signed in and syncing: loads initial state and toggles on/off/on
+      useSessionMock.mockReturnValue({
+        data: { user: { id: 'u1' } },
+        isPending: false,
+      })
+      useSyncStore.setState({ userId: 'u1' })
+      const syncNowSpy = vi
+        .spyOn(useSyncStore.getState(), 'syncNow')
+        .mockResolvedValue(undefined)
+      vi.mocked(getProjectShare).mockResolvedValue({ ok: true, token: null })
+      vi.mocked(setProjectShare)
+        .mockResolvedValueOnce({ ok: true, token: 'tok-first' })
+        .mockResolvedValueOnce({ ok: true, token: null })
+        .mockResolvedValueOnce({ ok: true, token: 'tok-second' })
+
+      await act(async () => {
+        root.render(createElement(KaraokeTimingPanel))
+        await new Promise((r) => setTimeout(r, 0))
+      })
+
+      const shareSwitch = host.querySelector<HTMLButtonElement>(
+        '#karaoke-share-toggle',
+      )!
+      expect(shareSwitch.disabled).toBe(false)
+      expect(host.querySelector('input[aria-label="Share link"]')).toBeNull()
+
+      // Turn on -> syncs and shows first link
+      await act(async () => {
+        shareSwitch.click()
+        await new Promise((r) => setTimeout(r, 0))
+      })
+      expect(syncNowSpy).toHaveBeenCalled()
+      expect(
+        host.querySelector<HTMLInputElement>('input[aria-label="Share link"]')
+          ?.value,
+      ).toBe(`${window.location.origin}/share/tok-first`)
+
+      // Turn off -> hides link
+      await act(async () => {
+        host.querySelector<HTMLButtonElement>('#karaoke-share-toggle')!.click()
+        await new Promise((r) => setTimeout(r, 0))
+      })
+      expect(host.querySelector('input[aria-label="Share link"]')).toBeNull()
+
+      // Turn on again -> shows fresh link
+      await act(async () => {
+        host.querySelector<HTMLButtonElement>('#karaoke-share-toggle')!.click()
+        await new Promise((r) => setTimeout(r, 0))
+      })
+      expect(
+        host.querySelector<HTMLInputElement>('input[aria-label="Share link"]')
+          ?.value,
+      ).toBe(`${window.location.origin}/share/tok-second`)
+      syncNowSpy.mockRestore()
+    } finally {
+      act(() => root.unmount())
+      host.remove()
+    }
+  })
+
+  it('toggles preview from KaraokePlayer and resets preview on enter and exit', () => {
+    const project = makeProject(
+      'p-preview',
+      youtubeSource([{ startMs: 1000, endMs: 3000, charStart: 0, charEnd: 4 }]),
+    )
+    useProjectsStore.setState({ projects: [project], activeId: project.id })
+    useKaraokeStore.getState().enter(project.id)
+    expect(useKaraokeStore.getState().preview).toBe(false)
+
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+
+    const renderPlayer = () => {
+      const preview = useKaraokeStore.getState().preview
+      root.render(
+        createElement(KaraokePlayer, {
+          project,
+          activeSegmentIndex: 0,
+          mode: preview ? 'view' : 'edit',
+          onTogglePreview: () => useKaraokeStore.getState().togglePreview(),
+          onExit: () => useKaraokeStore.getState().exit(),
+        }),
+      )
+    }
+
+    try {
+      act(() => renderPlayer())
+      const previewBtn = host.querySelector<HTMLButtonElement>(
+        'button[aria-label="Preview"]',
+      )!
+      expect(previewBtn).not.toBeNull()
+      expect(previewBtn.getAttribute('aria-pressed')).toBe('false')
+
+      act(() => {
+        previewBtn.click()
+        renderPlayer()
+      })
+      expect(useKaraokeStore.getState().preview).toBe(true)
+      const exitPreviewBtn = host.querySelector<HTMLButtonElement>(
+        'button[aria-label="Exit preview"]',
+      )!
+      expect(exitPreviewBtn).not.toBeNull()
+      expect(exitPreviewBtn.getAttribute('aria-pressed')).toBe('true')
+
+      // Exit resets preview back to false
+      act(() => useKaraokeStore.getState().exit())
+      expect(useKaraokeStore.getState().preview).toBe(false)
+    } finally {
+      act(() => root.unmount())
+      host.remove()
+    }
   })
 })
