@@ -27,6 +27,7 @@ import type { PlaybackClock } from '@/lib/karaoke'
 import { useKaraokeStore } from '@/lib/stores/karaoke-store'
 import type { Project } from '@/lib/stores/projects-store'
 import { cn } from '@/lib/utils'
+import { KaraokeTapButton } from './karaoke-tap-button'
 import { Button } from './ui/button'
 
 interface YTPlayer {
@@ -547,12 +548,22 @@ export function KaraokePlayer({
           variant="outline"
           size="sm"
           data-karaoke-back-to-line=""
-          className="absolute bottom-full left-1/2 mb-3 h-8 -translate-x-1/2 gap-1.5 rounded-full bg-background/95 px-3 text-xs font-medium shadow-md backdrop-blur-md"
+          className={cn(
+            'absolute bottom-full left-1/2 mb-3 h-8 -translate-x-1/2 gap-1.5 rounded-full bg-background/95 px-3 text-xs font-medium shadow-md backdrop-blur-md',
+            // clear of the tap button on phones
+            mode === 'edit' && 'max-sm:left-3 max-sm:translate-x-0',
+          )}
           onClick={() => useKaraokeStore.getState().setAutoFollow(true)}
         >
           <ScrollTextIcon className="size-3.5" />
           Back to current line
         </Button>
+      )}
+      {mode === 'edit' && (
+        <KaraokeTapButton
+          project={project}
+          className="absolute right-3 bottom-full mb-3 sm:right-5"
+        />
       )}
       <div
         data-karaoke-video={videoVisible ? '' : undefined}

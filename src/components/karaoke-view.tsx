@@ -1,5 +1,4 @@
 import {
-  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -15,6 +14,7 @@ import {
   MIN_KARAOKE_ZOOM,
   buildKaraokeBlocks,
   clampSyncOffsetMs,
+  formatLineTime,
   isMarkerInOrder,
   karaokeLineKey,
   karaokeMarkerKey,
@@ -109,6 +109,33 @@ function KaraokeReadingPicker({
       script={script}
       style={style}
     />
+  )
+}
+
+// A line or break's start time, in a column down the left while editing.
+// Nothing for a line that plays on from the line above.
+function TimingLabel({
+  label,
+  tone,
+}: {
+  label: string | null
+  tone: 'muted' | 'faint' | 'selected' | 'warning'
+}) {
+  if (label === null) return null
+  return (
+    <span
+      aria-hidden="true"
+      data-karaoke-time=""
+      className={cn(
+        'pointer-events-none absolute top-1.5 left-2.5 font-mono text-[10px] tabular-nums sm:top-1/2 sm:left-3 sm:-translate-y-1/2 sm:text-[11px]',
+        tone === 'muted' && 'text-muted-foreground',
+        tone === 'faint' && 'text-muted-foreground/50',
+        tone === 'selected' && 'font-semibold text-[var(--brand)]',
+        tone === 'warning' && 'font-semibold text-destructive',
+      )}
+    >
+      {label}
+    </span>
   )
 }
 
@@ -545,7 +572,15 @@ export function KaraokeView({
     const markerOutOfOrder = editing && !isMarkerInOrder(segments ?? [], marker)
     const key = `marker-${marker.at}-${index}`
     return (
-      <Fragment key={key}>
+      <div key={key} className="relative flex w-full justify-center">
+        {editing && (
+          <TimingLabel
+            label={formatLineTime(segmentSeekMs(marker.startMs, syncOffsetMs))}
+            tone={
+              markerOutOfOrder ? 'warning' : isSelected ? 'selected' : 'muted'
+            }
+          />
+        )}
         <button
           ref={(el) => registerTarget(`marker-${index}`, el)}
           type="button"
@@ -586,7 +621,7 @@ export function KaraokeView({
             )}
           />
         </button>
-      </Fragment>
+      </div>
     )
   }
 
@@ -657,6 +692,7 @@ export function KaraokeView({
               const blockClassName = cn(
                 'group relative w-full rounded-2xl px-4 py-3 text-center transition-all duration-300 ease-out sm:px-6 sm:py-3.5',
                 stanzaBreak && 'mt-6 sm:mt-8',
+                editing && 'sm:px-20',
                 (isTimed || editing) &&
                   'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]',
                 isSelected
@@ -790,6 +826,28 @@ export function KaraokeView({
                     }}
                     className={blockClassName}
                   >
+                    {editing && (
+                      <TimingLabel
+                        label={
+                          !isTimed
+                            ? 'untimed'
+                            : block.startsSegment && block.startMs !== null
+                              ? formatLineTime(
+                                  segmentSeekMs(block.startMs, syncOffsetMs),
+                                )
+                              : null
+                        }
+                        tone={
+                          blockOutOfOrder
+                            ? 'warning'
+                            : isSelected
+                              ? 'selected'
+                              : isTimed
+                                ? 'muted'
+                                : 'faint'
+                        }
+                      />
+                    )}
                     {content}
                   </button>
                 ) : (

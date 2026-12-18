@@ -798,7 +798,7 @@ describe('buildKaraokeBlocks and KaraokeView', () => {
     // only the gap after line 2 is long enough; the 1s intro is not
     expect([...breaks].map((b) => b.dataset.karaokeMarker)).toEqual(['11'])
     const lineAfter = (b: Element) =>
-      b.nextElementSibling?.getAttribute('data-karaoke-block')
+      b.parentElement?.nextElementSibling?.getAttribute('data-karaoke-block')
     expect(lineAfter(breaks[0])).toBe('3')
     expect(
       host

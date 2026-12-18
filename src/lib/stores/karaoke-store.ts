@@ -1,6 +1,8 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import {
+  buildKaraokeBlocks,
+  buildKaraokeTimingItems,
   canUseKaraoke,
   clampKaraokeZoom,
   clampSyncOffsetMs,
@@ -11,7 +13,8 @@ import {
   setLineStartMs,
   stepKaraokeZoom,
 } from '../karaoke'
-import type { KaraokePlaybackRate } from '../karaoke'
+import type { KaraokePlaybackRate, KaraokeTimingItem } from '../karaoke'
+import { getText } from '../piece-table'
 import type { MusicMarker, ProjectSource } from '../transcribe/types'
 import { parseYouTubeVideoId } from '../transcribe/youtube'
 import { useHistoryStore } from './history-store'
@@ -311,6 +314,38 @@ export function retimeMusicMarker(index: number, startMs: number) {
         : marker,
     ),
   )
+}
+
+// Sets when a line or instrumental break starts
+export function retimeItem(item: KaraokeTimingItem, startMs: number) {
+  if (item.kind === 'line') {
+    retimeLine(item.block.charStart, item.block.charEnd, startMs)
+  } else {
+    retimeMusicMarker(item.markerIndex, startMs)
+  }
+}
+
+// Times the selected line or break (the first, if none) at the playback
+// time and selects the next, so a song can be timed by tapping as each line
+// starts
+export function timeSelectedNow() {
+  const { source, pt } = useProjectsStore.getState().getActiveProject()
+  const segments = source?.segments ?? []
+  const items = buildKaraokeTimingItems(
+    buildKaraokeBlocks(getText(pt), segments),
+    segments,
+    musicMarkers(source),
+  )
+  const karaoke = useKaraokeStore.getState()
+  const index = Math.max(
+    0,
+    items.findIndex((item) => item.key === karaoke.selectedKey),
+  )
+  const item = items[index]
+  if (!item) return
+  const syncOffsetMs = clampSyncOffsetMs(source?.syncOffsetMs)
+  retimeItem(item, Math.max(0, karaoke.currentMs - syncOffsetMs))
+  karaoke.setSelectedKey(items[index + 1]?.key ?? item.key)
 }
 
 // Nudges a line or marker's start time. Replays from the new start only when

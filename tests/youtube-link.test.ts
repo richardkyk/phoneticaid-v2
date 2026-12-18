@@ -2,7 +2,7 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { KaraokeTimingPanel } from '@/components/karaoke-timing-panel'
+import { KaraokeTapButton } from '@/components/karaoke-tap-button'
 import { canUseKaraoke } from '@/lib/karaoke'
 import { createPieceTable } from '@/lib/piece-table'
 import { defaultDocumentState } from '@/lib/stores/document-store'
@@ -100,15 +100,34 @@ describe('setYouTubeLink', () => {
 })
 
 describe('timing a song by hand', () => {
-  it('Enter times the selected line and moves on to the next', () => {
+  const render = () => {
     useProject()
     setYouTubeLink(LINK)
     useKaraokeStore.getState().enter('p')
-
     const host = document.createElement('div')
     document.body.appendChild(host)
     const root = createRoot(host)
-    act(() => root.render(createElement(KaraokeTimingPanel)))
+    const draw = () =>
+      root.render(
+        createElement(KaraokeTapButton, {
+          project: useProjectsStore.getState().getActiveProject(),
+        }),
+      )
+    act(draw)
+    const unsubscribe = useProjectsStore.subscribe(draw)
+    return {
+      host,
+      cleanup: () => {
+        unsubscribe()
+        act(() => root.unmount())
+        host.remove()
+      },
+    }
+  }
+  const timings = () => source()?.segments?.map((s) => [s.charStart, s.startMs])
+
+  it('Enter times the selected line and moves on to the next', () => {
+    const { cleanup } = render()
     const press = (ms: number) =>
       act(() => {
         useKaraokeStore.setState({ currentMs: ms })
@@ -121,15 +140,39 @@ describe('timing a song by hand', () => {
       press(1000)
       press(4000)
       press(9000)
-      expect(source()?.segments?.map((s) => [s.charStart, s.startMs])).toEqual([
+      expect(timings()).toEqual([
         [0, 1000],
         [5, 4000],
         [12, 9000],
       ])
       expect(useKaraokeStore.getState().selectedKey).toBe('line-12')
     } finally {
-      act(() => root.unmount())
-      host.remove()
+      cleanup()
+    }
+  })
+
+  it('the tap button names the next line and times it', () => {
+    const { host, cleanup } = render()
+    const label = () =>
+      host.querySelector('[data-karaoke-tap-label]')?.textContent
+    const tap = (ms: number) =>
+      act(() => {
+        useKaraokeStore.setState({ currentMs: ms })
+        host.querySelector<HTMLButtonElement>('[data-karaoke-tap]')?.click()
+      })
+
+    try {
+      expect(label()).toBe('你好世界')
+      tap(1500)
+      expect(label()).toBe('今天天气很好')
+      tap(5200)
+      expect(timings()).toEqual([
+        [0, 1500],
+        [5, 5200],
+      ])
+      expect(label()).toBe('再见')
+    } finally {
+      cleanup()
     }
   })
 })

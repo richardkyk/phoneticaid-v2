@@ -222,9 +222,9 @@ function YouTubeLinkEditor({ url }: { url: string }) {
           </Button>
           <Button
             type="button"
-            variant="ghost"
+            variant="outline"
             size="sm"
-            className={cn(smallButtonClass, 'text-muted-foreground')}
+            className={smallButtonClass}
             onClick={() => setYouTubeLink(null)}
           >
             Remove
