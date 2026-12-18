@@ -1,19 +1,10 @@
 import { useState } from 'react'
-import {
-  ExternalLinkIcon,
-  FileAudioIcon,
-  PlayCircleIcon,
-  RotateCwIcon,
-} from 'lucide-react'
+import { ExternalLinkIcon, FileAudioIcon, PlayCircleIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { canUseKaraoke } from '@/lib/karaoke'
-import { getText } from '@/lib/piece-table'
 import { setYouTubeLink, useKaraokeStore } from '@/lib/stores/karaoke-store'
 import { useProjectsStore } from '@/lib/stores/projects-store'
-import { formatDisplayImportError } from '@/lib/transcribe/errors'
-import { reimportProject } from '@/lib/transcribe/retry'
 import {
-  canReimportSource,
   formatSourceContentType,
   formatSourceKind,
   formatSourceMethod,
@@ -34,7 +25,6 @@ export function SourceToolbar() {
   const karaokeActive = useKaraokeStore(
     (state) => state.active && state.projectId === project?.id,
   )
-  const [submitting, setSubmitting] = useState(false)
 
   const source = project?.source
   if (!project) return null
@@ -65,37 +55,7 @@ export function SourceToolbar() {
   const methodLabel = formatSourceMethod(source.method, source.provider)
   const contentTypeLabel = formatSourceContentType(source.contentType)
   const segmentCount = source.segments?.length ?? 0
-  const showReimport = canReimportSource(source)
-  const isImporting =
-    project.importJob?.status === 'queued' ||
-    project.importJob?.status === 'running'
   const showKaraoke = canUseKaraoke(source) && !project.importJob
-  const isBusy = submitting || isImporting
-
-  const handleReimport = async () => {
-    if (isBusy) return
-    if (
-      getText(project.pt).trim().length > 0 &&
-      !window.confirm(
-        'Re-import this YouTube video? This will replace the current document text.',
-      )
-    ) {
-      return
-    }
-    setSubmitting(true)
-    try {
-      await reimportProject(project)
-      toast.info(`Re-importing "${project.title}" in the background`)
-    } catch (err) {
-      toast.error(
-        formatDisplayImportError(
-          err instanceof Error ? err.message : undefined,
-        ),
-      )
-    } finally {
-      setSubmitting(false)
-    }
-  }
 
   return (
     <CollapsibleToolbar name="Source" icon={<FileAudioIcon />}>
@@ -148,7 +108,7 @@ export function SourceToolbar() {
           </div>
         </SettingRow>
       )}
-      {showKaraoke ? (
+      {showKaraoke && (
         <SettingRow>
           <div className="flex min-h-8 items-center justify-between gap-2">
             <ControlLabel
@@ -168,45 +128,6 @@ export function SourceToolbar() {
             >
               <PlayCircleIcon className="size-3.5" />
               {karaokeActive ? 'Exit Karaoke' : 'Open Karaoke'}
-            </Button>
-          </div>
-        </SettingRow>
-      ) : (
-        source.kind === 'youtube' &&
-        source.videoId &&
-        !project.importJob && (
-          <SettingRow>
-            <div className="flex min-h-8 items-center justify-between gap-2">
-              <ControlLabel
-                label="Karaoke"
-                hint="This import has no line timings yet. Re-import to enable synced Karaoke playback."
-              />
-              <span className="text-xs text-muted-foreground">
-                Re-import to sync
-              </span>
-            </div>
-          </SettingRow>
-        )
-      )}
-      {showReimport && (
-        <SettingRow>
-          <div className="flex min-h-8 items-center justify-between gap-2">
-            <ControlLabel
-              label="Re-import"
-              hint="Runs transcription again and replaces this document's text"
-            />
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-8 gap-1.5 rounded-lg px-2.5 text-xs font-medium shadow-2xs"
-              disabled={isBusy}
-              onClick={() => void handleReimport()}
-            >
-              <RotateCwIcon
-                className={cn('size-3', isBusy && 'animate-spin')}
-              />
-              Re-import
             </Button>
           </div>
         </SettingRow>
