@@ -599,19 +599,23 @@ export function KaraokeView({
           className={cn(
             'flex items-center justify-center rounded-full px-4 py-1.5 transition-all duration-300 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]',
             spaced && 'my-3 sm:my-4',
-            isSelected
-              ? cn(
-                  'opacity-100 ring-2',
-                  isActive && 'scale-110',
-                  markerOutOfOrder
-                    ? 'bg-destructive/10 text-destructive ring-destructive'
-                    : 'bg-[var(--brand)]/10 text-[var(--brand)] ring-[var(--brand)]',
-                )
-              : isActive
-                ? 'scale-110 bg-[var(--brand)]/10 text-[var(--brand)] ring-1 ring-[var(--brand)]/25'
-                : markerOutOfOrder
-                  ? 'text-destructive opacity-90 ring-1 ring-destructive/50'
-                  : 'text-muted-foreground opacity-50 hover:opacity-80',
+            // selected is a dashed outline, so it can't be mistaken for playing
+            editing && 'border-2 border-dashed border-transparent',
+            isActive
+              ? 'scale-110 bg-[var(--brand)]/10 text-[var(--brand)] ring-1 ring-[var(--brand)]/25'
+              : markerOutOfOrder
+                ? cn(
+                    'text-destructive opacity-90',
+                    !isSelected && 'ring-1 ring-destructive/50',
+                  )
+                : 'text-muted-foreground opacity-50 hover:opacity-80',
+            isSelected &&
+              cn(
+                'opacity-100',
+                markerOutOfOrder
+                  ? 'border-destructive'
+                  : 'border-[var(--brand)] text-[var(--brand)]',
+              ),
           )}
         >
           <MusicIcon
@@ -695,25 +699,27 @@ export function KaraokeView({
                 editing && 'sm:px-20',
                 (isTimed || editing) &&
                   'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]',
-                isSelected
-                  ? cn(
-                      'text-[var(--ink)] opacity-100 shadow-2xs ring-2',
-                      isActive && 'scale-[1.02]',
-                      blockOutOfOrder
-                        ? 'bg-destructive/10 ring-destructive'
-                        : isActive
-                          ? 'bg-[var(--brand)]/12 ring-[var(--brand)]'
-                          : 'bg-[var(--brand)]/8 ring-[var(--brand)]',
-                    )
-                  : isActive
-                    ? 'scale-[1.02] bg-[var(--brand)]/10 text-[var(--ink)] opacity-100 ring-1 ring-[var(--brand)]/25 shadow-2xs'
-                    : blockOutOfOrder
-                      ? 'text-[var(--ink)] opacity-85 ring-1 ring-destructive/50 hover:bg-destructive/5'
-                      : isPast
-                        ? 'text-[var(--ink)] opacity-40 hover:bg-muted/40 hover:opacity-75'
-                        : started
-                          ? 'text-[var(--ink)] opacity-65 hover:bg-muted/40 hover:opacity-90'
-                          : 'text-[var(--ink)] opacity-85 hover:bg-muted/40 hover:opacity-100',
+                // selected is a dashed outline, so it can't be mistaken for playing
+                editing && 'border-2 border-dashed border-transparent',
+                isActive
+                  ? 'scale-[1.02] bg-[var(--brand)]/10 text-[var(--ink)] opacity-100 ring-1 ring-[var(--brand)]/25 shadow-2xs'
+                  : blockOutOfOrder
+                    ? cn(
+                        'text-[var(--ink)] opacity-85 hover:bg-destructive/5',
+                        !isSelected && 'ring-1 ring-destructive/50',
+                      )
+                    : isPast
+                      ? 'text-[var(--ink)] opacity-40 hover:bg-muted/40 hover:opacity-75'
+                      : started
+                        ? 'text-[var(--ink)] opacity-65 hover:bg-muted/40 hover:opacity-90'
+                        : 'text-[var(--ink)] opacity-85 hover:bg-muted/40 hover:opacity-100',
+                isSelected &&
+                  cn(
+                    'opacity-100',
+                    blockOutOfOrder
+                      ? 'border-destructive'
+                      : 'border-[var(--brand)]',
+                  ),
               )
 
               const content = (
