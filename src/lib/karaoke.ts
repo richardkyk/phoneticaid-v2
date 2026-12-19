@@ -363,6 +363,32 @@ export function shiftSegmentsForEdit(
   })
 }
 
+// Deleting the line break between two timed lines makes them one line, so
+// their segments merge into one that keeps the first start time
+export function joinSegmentsAt(
+  segments: ReadonlyArray<TranscriptSegment>,
+  text: string,
+  at: number,
+): Array<TranscriptSegment> {
+  const i = segments.findIndex(
+    (seg, k) => seg.charEnd <= at && (segments[k + 1]?.charStart ?? -1) >= at,
+  )
+  if (i < 0) return [...segments]
+  const [first, second] = [segments[i], segments[i + 1]]
+  if (text.slice(first.charEnd, second.charStart).includes('\n')) {
+    return [...segments]
+  }
+  return [
+    ...segments.slice(0, i),
+    {
+      ...first,
+      endMs: Math.max(first.endMs, second.endMs),
+      charEnd: second.charEnd,
+    },
+    ...segments.slice(i + 2),
+  ]
+}
+
 export function rowActiveSegmentRuns(
   row: ReadonlyArray<Cell>,
   columns: number,

@@ -7,9 +7,14 @@ import {
   PieceTable,
   styleAt,
 } from '../piece-table'
-import { shiftMarkersForEdit, shiftSegmentsForEdit } from '../karaoke'
+import {
+  joinSegmentsAt,
+  shiftMarkersForEdit,
+  shiftSegmentsForEdit,
+} from '../karaoke'
 import { normalisePosition, Position } from '../layout'
 import { toDisplayScript } from '../script'
+import type { TranscriptSegment } from '../transcribe/types'
 import { mergeStyle, normalizeStyle } from '../text-style'
 import type {
   HighlightColor,
@@ -35,6 +40,26 @@ interface TextEdit {
   inserted: number
 }
 
+function shiftSegments(
+  segments: ReadonlyArray<TranscriptSegment>,
+  originalPt: PieceTable,
+  pt: PieceTable,
+  edit: TextEdit,
+) {
+  const shifted = shiftSegmentsForEdit(
+    segments,
+    edit.at,
+    edit.deleted,
+    edit.inserted,
+  )
+  const joinedLines =
+    edit.deleted > 0 &&
+    getText(originalPt)
+      .slice(edit.at, edit.at + edit.deleted)
+      .includes('\n')
+  return joinedLines ? joinSegmentsAt(shifted, getText(pt), edit.at) : shifted
+}
+
 // Commits the new piece table and cursor, recording the change in the history.
 // Transcript segments point into the text by character offset, so they move
 // with the edit to keep karaoke timing on the right lines.
@@ -53,11 +78,11 @@ function commit(
       ? {
           ...originalSource,
           ...(originalSource.segments && {
-            segments: shiftSegmentsForEdit(
+            segments: shiftSegments(
               originalSource.segments,
-              edit.at,
-              edit.deleted,
-              edit.inserted,
+              originalPt,
+              pt,
+              edit,
             ),
           }),
           ...(originalSource.markers && {

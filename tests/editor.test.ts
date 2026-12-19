@@ -814,3 +814,40 @@ describe('inline text formatting', () => {
     }
   })
 })
+
+describe('karaoke timing when lines are joined', () => {
+  const segments = () =>
+    useProjectsStore.getState().getActiveProject().source?.segments
+
+  beforeEach(() => {
+    load('ab\ncd\nef', 4)
+    useProjectsStore.getState().setActiveProjectAttribute({
+      source: {
+        kind: 'youtube',
+        segments: [
+          { startMs: 1000, endMs: 2000, charStart: 0, charEnd: 2 },
+          { startMs: 2000, endMs: 3000, charStart: 3, charEnd: 5 },
+          { startMs: 3000, endMs: 4000, charStart: 6, charEnd: 8 },
+        ],
+      } as never,
+    })
+  })
+
+  it('merges the two lines into one timed at the first start', () => {
+    click(1, 0)
+    backspace()
+    expect(text()).toBe('abcd\nef')
+    expect(segments()).toEqual([
+      { startMs: 1000, endMs: 3000, charStart: 0, charEnd: 4 },
+      { startMs: 3000, endMs: 4000, charStart: 5, charEnd: 7 },
+    ])
+    history().undo()
+    expect(segments()).toHaveLength(3)
+  })
+
+  it('leaves timings alone when typing inside a line', () => {
+    click(0, 1)
+    type('x')
+    expect(segments()).toHaveLength(3)
+  })
+})
