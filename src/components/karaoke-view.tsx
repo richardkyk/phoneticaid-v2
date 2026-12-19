@@ -264,12 +264,26 @@ export function KaraokeView({
   useEffect(() => {
     const zoomChanged = lastZoomRef.current !== zoom
     lastZoomRef.current = zoom
+    // the opening effect below scrolls to the selected line instead
+    if (
+      lastScrolledKeyRef.current === null &&
+      useKaraokeStore.getState().selectedKey
+    ) {
+      lastScrolledKeyRef.current = activeTargetKey ?? ''
+      return
+    }
     if (!autoFollow || !activeTargetKey) return
     const behavior: ScrollBehavior =
       zoomChanged || lastScrolledKeyRef.current === null ? 'auto' : 'smooth'
     lastScrolledKeyRef.current = activeTargetKey
     scrollToTarget(activeTargetKey, behavior)
   }, [activeTargetKey, autoFollow, videoVisible, zoom, scrollToTarget])
+
+  // On opening, go to the line the editor's cursor was on
+  useEffect(() => {
+    const selected = useKaraokeStore.getState().selectedKey
+    if (selected) scrollToTarget(selected, 'auto')
+  }, [scrollToTarget])
 
   // Handle in-flow zoom gestures and pause auto-follow on manual scrolling
   // without blocking native single-finger touch scroll or normal wheel scroll.
@@ -811,12 +825,12 @@ export function KaraokeView({
                 isTimed || editing ? (
                   <button
                     key={block.id}
-                    ref={
-                      block.startsSegment
-                        ? (el) =>
-                            registerTarget(`seg-${block.segmentIndex}`, el)
-                        : undefined
-                    }
+                    ref={(el) => {
+                      registerTarget(lineKey, el)
+                      if (block.startsSegment) {
+                        registerTarget(`seg-${block.segmentIndex}`, el)
+                      }
+                    }}
                     type="button"
                     data-karaoke-block={block.segmentIndex}
                     data-karaoke-line={block.charStart}

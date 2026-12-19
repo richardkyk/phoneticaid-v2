@@ -62,6 +62,8 @@ interface CameraState {
   fitWidth: () => void
   // pans the least needed to bring a world rect into view
   reveal: (rect: Rect, margin?: number) => void
+  // pans to bring a world rect into view, in the middle of its height
+  centreOn: (rect: Rect) => void
 }
 
 export const useCameraStore = create<CameraState>()(
@@ -204,6 +206,13 @@ export const useCameraStore = create<CameraState>()(
           if (top < marginY) dy = marginY - top
           else if (bottom > v.height - marginY) dy = v.height - marginY - bottom
           if (dx || dy) get().panBy(dx, dy)
+        },
+        centreOn: (rect) => {
+          const { y, zoom, viewport, keyboardHeight } = get()
+          const height = Math.max(viewport.height - keyboardHeight, 0)
+          const middle = (rect.y + rect.height / 2) * zoom + y
+          get().panBy(0, height / 2 - middle)
+          get().reveal(rect)
         },
       }
     },

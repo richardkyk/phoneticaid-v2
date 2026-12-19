@@ -8,6 +8,7 @@ import {
   clampSyncOffsetMs,
   compareMarkers,
   defaultMarkerStartMs,
+  karaokeLineKey,
   musicMarkers,
   segmentSeekMs,
   setLineStartMs,
@@ -17,6 +18,10 @@ import type { KaraokePlaybackRate, KaraokeTimingItem } from '../karaoke'
 import { getText } from '../piece-table'
 import type { MusicMarker, ProjectSource } from '../transcribe/types'
 import { parseYouTubeVideoId } from '../transcribe/youtube'
+import { caretWorldRect } from '../popover'
+import { useCameraStore } from './camera-store'
+import { currentLayout, useCursorStore } from './cursor-store'
+import { useDocumentStore } from './document-store'
 import { useHistoryStore } from './history-store'
 import { useProjectsStore } from './projects-store'
 
@@ -72,6 +77,42 @@ interface KaraokeState {
   notePlayStart: () => void
 }
 
+// The editor's cursor and the selected karaoke line mark the same place, so
+// switching between the two keeps you on the line you were working on
+function activeLyricBlocks() {
+  const { source, pt } = useProjectsStore.getState().getActiveProject()
+  return buildKaraokeBlocks(getText(pt), source?.segments ?? [])
+}
+
+function lineKeyAtCursor() {
+  const { index } = useCursorStore.getState()
+  const blocks = activeLyricBlocks()
+  const block = blocks.filter((b) => b.charStart <= index).at(-1) ?? blocks[0]
+  return block ? karaokeLineKey(block.charStart) : null
+}
+
+function moveCursorToLine(key: string | null) {
+  const block = activeLyricBlocks().find(
+    (b) => karaokeLineKey(b.charStart) === key,
+  )
+  if (!block) return
+  const cursor = useCursorStore.getState()
+  const onLine =
+    cursor.index >= block.charStart && cursor.index <= block.charEnd
+  const pos = onLine
+    ? cursor.getPosition()
+    : { index: block.charStart, virtual: 0, affinity: 'downstream' as const }
+  cursor.setCursor(pos, false)
+  // once the editor is back
+  setTimeout(() =>
+    useCameraStore
+      .getState()
+      .centreOn(
+        caretWorldRect(useDocumentStore.getState(), currentLayout(), pos),
+      ),
+  )
+}
+
 const clampMs = (ms: number) => (Number.isFinite(ms) ? Math.max(0, ms) : 0)
 
 export const useKaraokeStore = create<KaraokeState>()(
@@ -103,11 +144,12 @@ export const useKaraokeStore = create<KaraokeState>()(
           durationMs: 0,
           autoFollow: true,
           preview: false,
-          selectedKey: null,
+          selectedKey: lineKeyAtCursor(),
           seekRequest: null,
         }),
 
-      exit: () =>
+      exit: () => {
+        const { projectId, selectedKey } = get()
         set({
           active: false,
           projectId: null,
@@ -118,7 +160,11 @@ export const useKaraokeStore = create<KaraokeState>()(
           preview: false,
           selectedKey: null,
           seekRequest: null,
-        }),
+        })
+        if (projectId === useProjectsStore.getState().activeId) {
+          moveCursorToLine(selectedKey)
+        }
+      },
 
       toggle: (projectId) => {
         const state = get()

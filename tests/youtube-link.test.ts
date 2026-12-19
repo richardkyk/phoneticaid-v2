@@ -6,6 +6,7 @@ import { KaraokeTapButton } from '@/components/karaoke-tap-button'
 import { canUseKaraoke } from '@/lib/karaoke'
 import { createPieceTable } from '@/lib/piece-table'
 import { defaultDocumentState } from '@/lib/stores/document-store'
+import { useCursorStore } from '@/lib/stores/cursor-store'
 import { useHistoryStore } from '@/lib/stores/history-store'
 import { setYouTubeLink, useKaraokeStore } from '@/lib/stores/karaoke-store'
 import { useProjectsStore } from '@/lib/stores/projects-store'
@@ -103,6 +104,7 @@ describe('timing a song by hand', () => {
   const render = () => {
     useProject()
     setYouTubeLink(LINK)
+    useCursorStore.getState().reset()
     useKaraokeStore.getState().enter('p')
     const host = document.createElement('div')
     document.body.appendChild(host)
@@ -174,5 +176,27 @@ describe('timing a song by hand', () => {
     } finally {
       cleanup()
     }
+  })
+
+  it('keeps your line when moving between the editor and karaoke', () => {
+    useProject()
+    setYouTubeLink(LINK)
+    const cursor = () => useCursorStore.getState()
+    const at = (index: number) =>
+      cursor().setCursor({ index, virtual: 0, affinity: 'downstream' }, false)
+
+    at(7)
+    useKaraokeStore.getState().enter('p')
+    expect(useKaraokeStore.getState().selectedKey).toBe('line-5')
+
+    useKaraokeStore.getState().setSelectedKey('line-12')
+    useKaraokeStore.getState().exit()
+    expect(cursor().index).toBe(12)
+
+    // a cursor already on the selected line stays where it is
+    at(8)
+    useKaraokeStore.getState().enter('p')
+    useKaraokeStore.getState().exit()
+    expect(cursor().index).toBe(8)
   })
 })

@@ -870,6 +870,7 @@ describe('buildKaraokeBlocks and KaraokeView', () => {
     }
     useProjectsStore.setState({ projects: [project], activeId: 'p-scroll' })
     useKaraokeStore.getState().enter('p-scroll')
+    useKaraokeStore.getState().setSelectedKey(null)
 
     const host = document.createElement('div')
     document.body.appendChild(host)
@@ -2454,6 +2455,7 @@ describe('KaraokeView and KaraokeTimingPanel', () => {
     }
     useProjectsStore.setState({ projects: [project], activeId: 'p-pick' })
     useKaraokeStore.getState().enter('p-pick')
+    useKaraokeStore.getState().setSelectedKey(null)
     const lexicon = parseLexicon('你好\tnǐ hǎo\t1\n世界\tshì jiè\t1\n')
     const doc = {
       ...useDocumentStore.getState(),
@@ -2649,6 +2651,7 @@ describe('KaraokeView and KaraokeTimingPanel', () => {
     useHistoryStore.setState({ past: [], future: [], inactive: {} })
     useProjectsStore.setState({ projects: [project], activeId: 'p-timing' })
     useKaraokeStore.getState().enter('p-timing')
+    useKaraokeStore.getState().setSelectedKey(null)
     useKaraokeStore.getState().setAutoFollow(false)
 
     const host = document.createElement('div')
